@@ -324,6 +324,7 @@ void PhoneControlManager::startControl()
     config.maxClients = 1;
     config.fps = kDefaultFps;
     config.screenSize = nativeScreenSize();
+    config.expiresAt = expiresAt_;
 
     if (!server_->start(config)) {
         const ControlError error = server_->lastError() == CONTROL_OK

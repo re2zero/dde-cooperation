@@ -41,6 +41,7 @@ public:
         int fps { kDefaultFps };
         QSize screenSize;
         int authMaxAttempts { 3 };
+        qint64 expiresAt { 0 };   // Unix epoch ms; 0 = no expiry
     };
 
     explicit RemoteControlServer(QObject *parent = nullptr);

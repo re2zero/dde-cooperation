@@ -188,6 +188,7 @@ public:
         int fps { kDefaultFps };
         QSize screenSize;                   // 启动前校验
         int authMaxAttempts { 3 };
+        qint64 expiresAt { 0 };             // Unix epoch ms；后端认证时拒绝过期凭据
     };
 
     explicit RemoteControlServer(QObject *parent = nullptr);

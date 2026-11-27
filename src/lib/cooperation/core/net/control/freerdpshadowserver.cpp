@@ -6,6 +6,7 @@
 
 #include "common/log.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -75,6 +76,14 @@ struct FreeRdpShadowServer::Impl {
         auto *self = static_cast<Impl *>(subsystem->server->ext);
         if (!self || self->config.username.isEmpty() || self->config.password.isEmpty())
             return -1;
+
+        // The 600 s TTL is a server-side rule: a delayed client must not be
+        // able to reuse credentials after 206 expiresAt.
+        if (self->config.expiresAt > 0
+            && QDateTime::currentMSecsSinceEpoch() >= self->config.expiresAt) {
+            WLOG << "phone control: credentials expired";
+            return -1;
+        }
 
         const QByteArray expectedUser = self->config.username.toUtf8();
         const QByteArray expectedPass = self->config.password.toUtf8();

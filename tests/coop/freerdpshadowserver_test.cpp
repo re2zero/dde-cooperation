@@ -11,6 +11,7 @@
 
 #include <gtest/gtest.h>
 #include <QApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QProcess>
 #include <QSignalSpy>
@@ -170,6 +171,43 @@ TEST_F(FreeRdpShadowServerTest, RejectsWrongPasswordAndAcceptsCorrect)
 
     server.stop();
     EXPECT_EQ(server.state(), RemoteControlServer::State::Idle);
+}
+
+TEST_F(FreeRdpShadowServerTest, RejectsExpiredCredentials)
+{
+    const QString client = qEnvironmentVariable("COO_TEST_FREERDP_CLIENT");
+    if (client.isEmpty())
+        GTEST_SKIP() << "set COO_TEST_FREERDP_CLIENT to an xfreerdp3 binary";
+
+    QTemporaryDir configDir;
+    ASSERT_TRUE(configDir.isValid());
+
+    FreeRdpShadowServer server;
+    RemoteControlServer::Config config;
+    config.username = testUsername();
+    config.password = testPassword();
+    config.configPath = configDir.path();
+    config.screenSize = QSize(1920, 1080);
+    config.expiresAt = QDateTime::currentMSecsSinceEpoch() - 1000;
+    ASSERT_TRUE(server.start(config)) << errorName(server.lastError());
+
+    QSignalSpy connectedSpy(&server, &RemoteControlServer::clientConnected);
+    const QString endpoint = QStringLiteral("/v:127.0.0.1:%1").arg(server.port());
+    QProcess clientProcess;
+    clientProcess.start(client, QStringList { endpoint,
+                                              QStringLiteral("/u:") + config.username,
+                                              QStringLiteral("/p:") + config.password,
+                                              QStringLiteral("/cert:ignore"),
+                                              QStringLiteral("/sec:tls"),
+                                              QStringLiteral("/size:800x600"),
+                                              QStringLiteral("/log-level:OFF") });
+    ASSERT_TRUE(clientProcess.waitForStarted(5000));
+    clientProcess.waitForFinished(8000);
+    if (clientProcess.state() != QProcess::NotRunning)
+        clientProcess.kill();
+    QCoreApplication::processEvents();
+    EXPECT_EQ(connectedSpy.count(), 0);
+    server.stop();
 }
 
 TEST_F(FreeRdpShadowServerTest, RejectsUnsupportedResolution)
