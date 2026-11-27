@@ -35,6 +35,7 @@ file(GLOB COOP_SRC
     "${CD}/gui/phone/*.cpp"
     "${CD}/net/linux/*.cpp"
     "${CD}/net/helper/phonehelper*.cpp"
+    "${CD}/net/control/*.cpp"
     "${CD}/net/*.h" "${CD}/net/*_p.h" "${CD}/net/helper/*_p.h"
     "${CD}/discover/*.h" "${CD}/discover/*_p.h"
     "${CD}/gui/*.h" "${CD}/gui/*_p.h" "${CD}/gui/*/*.h" "${CD}/*_p.h")
@@ -64,6 +65,9 @@ add_executable(coop_tests ${COOP_SRC}
     ${CMAKE_CURRENT_SOURCE_DIR}/reportlog_test.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/compatstruct_test.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/phonehelper_test.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/controlprotocol_test.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/phonecontrolmanager_test.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/freerdpshadowserver_test.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/networkutil_stub_test.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/taskdialog_test.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/commandparser_test.cpp
@@ -99,6 +103,28 @@ if(QRENCODE_LIBRARY)
 endif()
 if(VNCCLIENT_LIBRARY)
     target_link_libraries(coop_tests PRIVATE ${VNCCLIENT_LIBRARY})
+endif()
+find_package(FreeRDP-Shadow QUIET)
+if(NOT TARGET freerdp-shadow)
+    find_package(FreeRDP-Shadow3 QUIET)
+endif()
+find_package(FreeRDP QUIET)
+find_package(WinPR QUIET)
+if(TARGET freerdp-shadow AND TARGET freerdp-shadow-subsystem)
+    target_compile_definitions(coop_tests PRIVATE ENABLE_PHONE_CONTROL=1)
+    target_link_libraries(coop_tests PRIVATE freerdp-shadow freerdp-shadow-subsystem)
+    if(TARGET freerdp)
+        target_link_libraries(coop_tests PRIVATE freerdp)
+    endif()
+    if(TARGET winpr)
+        target_link_libraries(coop_tests PRIVATE winpr)
+    endif()
+    if(FreeRDP_INCLUDE_DIR)
+        target_include_directories(coop_tests PRIVATE ${FreeRDP_INCLUDE_DIR})
+    endif()
+    if(WinPR_INCLUDE_DIR)
+        target_include_directories(coop_tests PRIVATE ${WinPR_INCLUDE_DIR})
+    endif()
 endif()
 target_link_options(coop_tests PRIVATE -fprofile-arcs -ftest-coverage -Wl,--allow-multiple-definition)
 add_test(NAME coop_tests COMMAND coop_tests)

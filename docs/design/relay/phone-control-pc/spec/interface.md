@@ -236,18 +236,18 @@ public:
 
 | 项 | 要求 |
 |---|---|
-| 链接 | `freerdp-shadow` + `freerdp-shadow-subsystem`（CMake target） |
+| 链接 | `freerdp-shadow` + `freerdp-shadow-subsystem`（CMake target），并链接 `freerdp`/`winpr`；Debian 包的 shadow config 导出 `/usr/include`，还需 `FreeRDP_INCLUDE_DIR`（`.../include/freerdp3`）与 `WinPR_INCLUDE_DIR`（`.../include/winpr3`） |
 | 子系统入口 | 进程内首次启动前 `shadow_subsystem_set_entry_builtin("X11")`（`ShadowSubsystemName()` 实测返回 `X11`），`std::once_flag` 保护；失败时尝试 `shadow_subsystem_set_entry_builtin(nullptr)` 走默认入口 |
 | 配置 | `server->ConfigPath = configPath`；`server->ipcSocket = "bind-address,127.0.0.1"`；`server->port`；`server->maxClientsConnected = 1` |
 | 安全设置 | `NlaSecurity=false`、`TlsSecurity=true`、`RdpSecurity=false`、`UseRdpSecurityLayer=false`；`authentication=true` |
-| 认证 | `server->subsystem->Authenticate` 替换为常量时间比较回调；保留并链式调用原回调（若存在） |
-| 客户端回调 | 替换 `ClientConnect`/`ClientDisconnect`；保留并链式调用原回调 |
+| 认证 | **替换** `server->subsystem->Authenticate` 为常量时间比较回调，不得链式调用默认 PAM 回调；成功返回 `1`，失败返回 `-1`。FreeRDP 只把 `<0` 当作失败，返回 `0` 会被当成认证成功（3.22 `shadow_client.c` 实测） |
+| 客户端回调 | 替换 `ClientConnect`/`ClientDisconnect`；保留并链式调用原回调。`clientConnected` 在 `Authenticate` 成功后才发；`ClientConnect` 早于认证，不能在那里发连接成功 |
 | 启动 | `shadow_server_new` → 设置字段 → `shadow_server_init` → 覆盖回调 → `shadow_server_start`；`shadow_server_start` 返回 0 时端口已监听 |
 | 停止 | `shadow_server_stop` → `shadow_server_uninit` → `shadow_server_free`；先注销隧道服务、再停止 |
 | 线程 | `Authenticate/ClientConnect/ClientDisconnect` 在 shadow 线程；不得在回调里调用 `stop()`（会 join 自身）；通过 `Qt::QueuedConnection` 发信号到主线程 |
 | 证书 | `shadow_server_init` 自动生成 `shadow.crt/key`；私钥 `0600`；指纹 = DER SHA-256 小写 |
 | 屏幕 | `shadow_server_init` 后读取 `subsystem->virtualScreen`/`monitors`；主屏；>2560×1440 返回 `CONTROL_RESOLUTION_UNSUPPORTED` |
-| 端口 | `33900–33999` 逐个尝试；`shadow_server_start` 失败换下一个；全部失败返回 `CONTROL_INTERNAL` |
+| 端口 | `33900–33999` 探测空闲端口；`shadow_server_start` 同步绑定，失败返回 `CONTROL_INTERNAL`。端口竞争窗口极小，B6 可补逐端口重试 |
 | 停止阻塞 | `shadow_server_stop` 会等待客户端退出；调用方必须先让手机断开 RDP（207 流程）或依赖 `shadow_client_boardcast_quit`。RQ1 必须测量最坏停止时间；helper 后端可用进程终止兜底（G1） |
 
 ### 3.2 G1 helper 约束（仅当 RQ1 选 helper）
@@ -315,10 +315,13 @@ QString tunnelPeer() const;    // 现有 TunnelManager::peer() 的只读暴露
 
 4. 隧道对端：控制开始时先检查 `tunnelPeer()`；为空或等于 `peerIp` 才 `setTunnelPeer(peerIp)`，
    否则 206 `BUSY`，不得抢占现有 barrier/传输的 peer；
-5. 投屏窗口关闭：通过 `PhoneHelper::resetScreenMirroringWindow()`（现有公开方法）；
+5. 投屏窗口关闭：`PhoneControlManager::castWindowCloseRequested` 连接到
+   `PhoneHelper::onScreenMirroringStop()`（公开槽），由它关闭投屏窗口并 `setCasting(false)`；
    状态窗口由 `PhoneControlManager` 自己创建/关闭；
 6. 201 `ASK_QUIET`：B5 修改 `PhoneHelper::onScreenMirroring`，仅当同一设备本会话已投屏时免确认；
-7. 设置项：读取现有配置键 `enable_phone_control`（bool，默认 true）；关闭时 205 → 206 `DISABLED`。
+7. 设置项：`AppSettings::PhoneControlEnabled`，值 `enable_phone_control`（bool，默认 true）；关闭时 205 → 206 `DISABLED`，不启动 shadow。
+8. `selfIp` 与会话对端：扩展回调没有 socket 地址，PC 用 `NetworkUtil::getConfirmTargetAddress()`
+   （扫码/协同建立会话时记录的手机 IP）校验 205 的 `selfIp`；不一致 206 `PROTOCOL_ERROR`。
 
 ### 4.1 线程模型
 

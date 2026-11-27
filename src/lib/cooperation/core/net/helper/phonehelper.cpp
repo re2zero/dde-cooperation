@@ -1,4 +1,4 @@
-﻿// SPDX-FileCopyrightText: 2024 UnionTech Software Technology Co., Ltd.
+﻿// SPDX-FileCopyrightText: 2024 - 2026 UnionTech Software Technology Co., Ltd.
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -6,6 +6,7 @@
 #include "utils/cooperationutil.h"
 #include "../cooconstrants.h"
 #include "../networkutil.h"
+#include "../control/phonecontrolmanager.h"
 #include "common/log.h"
 
 #include <functional>
@@ -17,6 +18,7 @@
 #include <gui/phone/screenmirroringwindow.h>
 
 using namespace cooperation_core;
+using cooperation_core::control::PhoneControlManager;
 
 using ButtonStateCallback = std::function<bool(const QString &, const DeviceInfoPointer)>;
 using ClickedCallback = std::function<void(const QString &, const DeviceInfoPointer)>;
@@ -40,6 +42,11 @@ PhoneHelper::PhoneHelper(QObject *parent)
     : QObject(parent), m_viewSize(0, 0)
 {
     DLOG << "PhoneHelper constructor";
+    // The control session owns the cast window state: when the RDP client
+    // connects, the phone-facing mirror window must close to avoid a mirror
+    // loop. The control manager emits this on the GUI thread.
+    connect(PhoneControlManager::instance(), &PhoneControlManager::castWindowCloseRequested,
+            this, &PhoneHelper::onScreenMirroringStop, Qt::QueuedConnection);
 }
 
 PhoneHelper::~PhoneHelper()
@@ -110,10 +117,12 @@ void PhoneHelper::onScreenMirroring()
     m_screenwindow->show();
 
     m_screenwindow->connectVncServer(m_mobileInfo.data()->ipAddress(), 5900, "");
+    PhoneControlManager::instance()->setCasting(true);
 }
 
 void PhoneHelper::onScreenMirroringStop()
 {
+    PhoneControlManager::instance()->setCasting(false);
     resetScreenMirroringWindow();
     DLOG << "Screen mirroring stopped";
 }
@@ -130,6 +139,7 @@ void PhoneHelper::onScreenMirroringResize(int w, int h)
 
 void PhoneHelper::onDisconnect(const DeviceInfoPointer info)
 {
+    PhoneControlManager::instance()->setCasting(false);
     if (!info) {
         DLOG << "Resetting mobile info";
         m_mobileInfo.reset();

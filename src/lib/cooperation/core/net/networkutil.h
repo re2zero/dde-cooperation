@@ -47,9 +47,15 @@ public:
     void replyShareRequestBusy(const QString &targetIp);
     void cancelApply(const QString &type, const QString &targetIp);
 
+    // phone control
+    void sendControlMessage(const QString &ip, int mask, const QString &json);
+
     // reverse tunnel
     void sendBarrierReady(const QString &ip);
     void setTunnelPeer(const QString &ip);
+    QString tunnelPeer() const;
+    bool registerTunnelService(const QString &serviceId, quint16 port);
+    void unregisterTunnelService(const QString &serviceId);
     quint16 startTunnelForward(const QString &serviceId);
     void stopTunnels();
     bool isTunnelForwarding() const;

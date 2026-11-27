@@ -22,6 +22,10 @@ typedef enum apply_type_t {
     APPLY_PROJECTION = 201,   // 投屏申请
     APPLY_PROJECTION_RESULT = 202,   // 投屏申请的结果
     APPLY_PROJECTION_STOP = 203,   // 收到停止投屏事件
+    APPLY_CONTROL = 205,   // 手机请求控制 PC
+    APPLY_CONTROL_RESULT = 206,   // 控制请求结果
+    APPLY_CONTROL_STOP = 207,   // 停止控制
+    APPLY_CONTROL_CANCELED = 208,   // 控制失败/取消
 } ApplyReqType;
 
 enum ShareConnectReplyCode {
