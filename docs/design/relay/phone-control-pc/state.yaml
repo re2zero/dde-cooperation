@@ -8,8 +8,8 @@ integration_branch: feature/phone-control-pc
 base_branch: master
 base_commit: 976a0d2540b9ed5bc85ae09f71af818d05d6f3f9
 started_at: "2026-11-27T12:39:44+08:00"
-last_commit: 9ca4233e
-last_good_commit: 9ca4233e
+last_commit: d122b6af
+last_good_commit: d122b6af
 
 review:
   spec_version: 1
@@ -58,9 +58,9 @@ batons:
     branch: relay/b2-pc
     depends_on: [B1, RQ1]
     started_at: "2026-11-27T12:39:44+08:00"
-    last_commit: 9ca4233e
+    last_commit: d122b6af
     deliverable: RemoteControlServer + FreeRdpShadowServer + 205–208 + 测试
-    acceptance: "token/证书/start/stop/1080p+1440p（2026-11-27，622 项 coop 测试）"
+    acceptance: "token/证书/TTL/start/stop/1080p+1440p（2026-11-27，623 项 coop 测试）"
   B3:
     title: Android 客户端
     status: ready
@@ -122,7 +122,7 @@ tests:
     - "DISPLAY=:98 QT_QPA_PLATFORM=xcb COO_TEST_FREERDP=1 COO_TEST_FREERDP_CLIENT=$HOME/tmp/dde-cooperation/rq1/sysroot/usr/bin/xfreerdp3 ./tests/coop/coop_tests --gtest_filter='FreeRdpShadowServerTest.*:PhoneControlManagerTest.AcceptPathPublishesComplete206'"
     - "DISPLAY=:93 QT_QPA_PLATFORM=xcb COO_TEST_FREERDP=1 ./tests/coop/coop_tests --gtest_filter='FreeRdpShadowServerTest.StartAcceptsQhdConfiguration:PhoneControlManagerTest.AcceptPathPublishesComplete206'"
     - "无 FreeRDP 构建：cmake -DCMAKE_DISABLE_FIND_PACKAGE_FreeRDP-Shadow=ON ...；29 passed / 1 skipped"
-  results: "coop_tests 622 项：616 通过，6 跳过（FreeRDP 后端/Xvfb 专用）；Xvfb :98 后端 6/6；:93 1440p 2/2；无 FreeRDP 构建 29/1；cooperation-core 构建通过"
+  results: "coop_tests 623 项：616 通过，7 跳过（FreeRDP 后端/Xvfb 专用）；Xvfb :98 后端 7/7；:93 1440p 2/2；无 FreeRDP 构建 29/1；cooperation-core 构建通过"
 
 measurements:
   - id: RQ1
@@ -137,6 +137,7 @@ measurements:
     fd_thread_growth: "0（100 次空载启停）"
     wrong_password: "rejected（xfreerdp3 实测）"
     correct_password: "connected（xfreerdp3 实测）"
+    expired_credentials: "rejected（后端按 expiresAt 拒绝，xfreerdp3 实测）"
     note: "进程内嵌可行；每客户端会话内存增长是 helper 兜底依据，G1 默认 in-process，B6 复核"
   - id: B2-backend
     date: "2026-11-27"

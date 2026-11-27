@@ -79,3 +79,13 @@
   - `selfIp` 依赖 `confirmTargetAddress`，NAT/地址不一致按 PROTOCOL_ERROR。
 - 下一棒：B3（Android 客户端，RQ2）与 B4（隧道，RQ3）已 ready，可并行；
   B5 依赖三者合入。
+
+## 2026-11-27 — B2 凭据 TTL 修正
+
+- 提交 `d122b6af`：`FreeRdpShadowServer::authenticate` 在比较用户名/密码前检查
+  `Config::expiresAt`，过期直接返回 -1；`PhoneControlManager` 启动时把 206 的
+  `expiresAt` 传入后端。
+- 新增 `RejectsExpiredCredentials` 集成用例（xfreerdp3 正确密码但 TTL 已过 → 不产生
+  `clientConnected`）。
+- 回归：coop_tests 623 项，616 通过/7 跳过；Xvfb :98 后端 7/7；:93 1440p 2/2。
+- `state.yaml` 的 `last_commit`/`last_good_commit`/B2 `last_commit` 更新为 `d122b6af`。
