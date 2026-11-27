@@ -45,6 +45,14 @@ Java_com_deepin_cooperation_JniCooperation_setStorageFolder(JNIEnv *env, jobject
 
 extern "C"
 JNIEXPORT void JNICALL
+Java_com_deepin_cooperation_JniCooperation_setCacheDir(JNIEnv *env, jobject thiz,
+                                                       jstring path) {
+    (void) thiz;
+    SessionHelper::getInstance().setCacheDir(jstringToString(env, path));
+}
+
+extern "C"
+JNIEXPORT void JNICALL
 Java_com_deepin_cooperation_JniCooperation_setDeviceName(JNIEnv *env, jobject thiz,
                                                             jstring nick_name) {
     std::string deviceName = jstringToString(env, nick_name);
@@ -125,19 +133,16 @@ extern "C"
 JNIEXPORT jint JNICALL
 Java_com_deepin_cooperation_JniCooperation_startTunnelForward(JNIEnv *env, jobject thiz,
                                                                jstring service) {
-    // B4 owns the tunnel dialer. Until then the phone cannot reach the PC
-    // loopback; debug builds fall back to an adb reverse port.
-    (void) env;
     (void) thiz;
-    (void) service;
-    return 0;
+    std::string serviceId = jstringToString(env, service);
+    return SessionHelper::getInstance().startTunnelForward(serviceId);
 }
 
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_deepin_cooperation_JniCooperation_stopTunnelForward(JNIEnv *env, jobject thiz,
                                                               jstring service) {
-    (void) env;
     (void) thiz;
-    (void) service;
+    std::string serviceId = jstringToString(env, service);
+    SessionHelper::getInstance().stopTunnelForward(serviceId);
 }

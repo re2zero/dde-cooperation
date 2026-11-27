@@ -13,11 +13,18 @@ import org.junit.Test
 
 class ControlSessionControllerTest {
 
+    private companion object {
+        // expiresAt is Unix epoch milliseconds (protocol.md §3).
+        const val NOW_MS = 1_700_000_000_000L
+    }
+
     private class FakeJni : ControlSessionController.Jni {
         var requestResult = true
         val requests = mutableListOf<Pair<String, Int>>()
         val stops = mutableListOf<Pair<String, String>>()
         val cancels = mutableListOf<Triple<String, Int, String>>()
+        val tunnelStops = mutableListOf<String>()
+        var disconnects = 0
         var projections = 0
 
         override fun requestControl(controlId: String, flag: Int): Boolean {
@@ -39,7 +46,13 @@ class ControlSessionControllerTest {
 
         override fun startTunnelForward(service: String): Int = 0
 
-        override fun stopTunnelForward(service: String) = Unit
+        override fun stopTunnelForward(service: String) {
+            tunnelStops.add(service)
+        }
+
+        override fun disconnectRemote() {
+            disconnects++
+        }
     }
 
     private class FakeCapture : ControlSessionController.Capture {
@@ -107,16 +120,19 @@ class ControlSessionControllerTest {
         launcher = FakeLauncher()
         scheduler = FakeScheduler()
         lastStageError = null
-        controller = newController(clock = { 1_000L })
+        controller = newController(clock = { NOW_MS })
     }
 
-    private fun newController(clock: () -> Long): ControlSessionController =
+    private fun newController(
+        clock: () -> Long,
+        tunnelPort: (String) -> Int = { 33900 },
+    ): ControlSessionController =
         ControlSessionController(
             jni = jni,
             capture = capture,
             launcher = launcher,
             scheduler = scheduler,
-            tunnelPort = { 33900 },
+            tunnelPort = tunnelPort,
             clock = clock,
             idGenerator = { controlId },
         ).also { controller ->
@@ -131,7 +147,7 @@ class ControlSessionControllerTest {
     private fun acceptResult(overrides: String = ""): String =
         """{"v":1,"flag":30,"controlId":"$controlId","service":"rdp","username":"u",""" +
             """"password":"p","certFingerprint":"$fingerprint","width":1920,"height":1080,""" +
-            """"fps":30,"expiresAt":2000,"error":0$overrides}"""
+            """"fps":30,"expiresAt":${NOW_MS + 600_000},"error":0$overrides}"""
 
     private fun startPending() {
         assertTrue(controller.requestControl("phone", wasCasting = true))
@@ -227,7 +243,7 @@ class ControlSessionControllerTest {
 
     @Test
     fun expiredCredentials_reject() {
-        controller = newController(clock = { 5_000L })
+        controller = newController(clock = { NOW_MS + 600_001L })
         startPending()
         controller.onRpcResult(206, acceptResult())
 
@@ -256,6 +272,7 @@ class ControlSessionControllerTest {
         assertEquals(controlId to "switch_back", jni.stops.first())
         assertEquals(1, capture.resumes)
         assertEquals(1, jni.projections)
+        assertEquals(listOf("rdp"), jni.tunnelStops)
         assertEquals(ControlState.CAST, controller.state)
         assertNull(controller.controlId)
     }
@@ -276,6 +293,50 @@ class ControlSessionControllerTest {
         assertEquals(ControlError.SESSION_LOST, lastError())
         assertEquals("active", jni.cancels.last().third)
         assertEquals(1, capture.resumes)
+        assertEquals(listOf("rdp"), jni.tunnelStops)
+    }
+
+    @Test
+    fun networkLost_whileControllingStopsTunnelAndDisconnects() {
+        startPending()
+        controller.onRpcResult(206, acceptResult())
+        controller.onRdpConnected(controlId)
+
+        controller.onNetworkLost()
+
+        assertEquals(ControlState.IDLE, controller.state)
+        assertEquals(ControlError.SESSION_LOST, lastError())
+        assertEquals("active", lastStageError?.second)
+        assertEquals(listOf("rdp"), jni.tunnelStops)
+        assertEquals(1, jni.disconnects)
+        assertEquals(1, capture.resumes)
+        assertEquals(1, launcher.finished)
+    }
+
+    @Test
+    fun networkLost_whilePendingDoesNotSend208() {
+        assertTrue(controller.requestControl("phone", wasCasting = false))
+
+        controller.onNetworkLost()
+
+        assertEquals(ControlState.IDLE, controller.state)
+        assertEquals(ControlError.SESSION_LOST, lastError())
+        assertEquals("apply", lastStageError?.second)
+        assertEquals(0, jni.cancels.size)
+        assertEquals(1, jni.disconnects)
+        assertEquals(0, jni.tunnelStops.size)
+    }
+
+    @Test
+    fun tunnelUnavailable_failsWithoutStartingForward() {
+        controller = newController(clock = { NOW_MS }, tunnelPort = { 0 })
+        startPending()
+        controller.onRpcResult(206, acceptResult())
+
+        assertEquals(ControlState.IDLE, controller.state)
+        assertEquals(ControlError.TUNNEL_UNAVAILABLE, lastError())
+        assertTrue(jni.tunnelStops.isEmpty())
+        assertNull(launcher.launched)
     }
 
     @Test

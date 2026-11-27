@@ -6,6 +6,9 @@
 #include <iostream>
 #include <memory>
 
+#include "manager/tunnelmanager.h"
+#include "manager/secureconfig.h"
+#include "session/session.h"
 #include "utils.h"
 
 #define COO_SESSION_PORT 51598
@@ -71,6 +74,11 @@ int SessionHelper::init(JNIEnv *env, jobject object, jstring ip)
 // 此函数位于C++创建的线程
 void SessionHelper::callbackConnectChanged(int result, const std::string &reason)
 {
+    // A lost session invalidates every tunnel stream; the coordinator will
+    // report the control session as lost and the RDP activity disconnects.
+    if ((result == RPC_DISCONNECTED || result == RPC_ERROR) && _tunnelManager)
+        _tunnelManager->onPeerDisconnected();
+
     // Java虚拟机对象不允许线程共享，当前线程获取，通过反射回调Java方法
     JNIEnv *env = nullptr;
     _jvm->AttachCurrentThread(std::addressof(env), nullptr);
@@ -191,6 +199,17 @@ void SessionHelper::initManager(std::string const &ip)
     _sessionManager->setSessionExtCallback(msg_cb);
     // _sessionManager->updatePin(COO_HARD_PIN);
     // _sessionManager->sessionListen();
+
+    _tunnelManager = std::make_unique<TunnelManager>();
+    _tunnelManager->setSendHandler([this](int mask, const std::string &payload) {
+        if (!_sessionManager || _confirmTargetAddress.empty())
+            return false;
+        return _sessionManager->sendTunnelMessage(_confirmTargetAddress, mask, payload);
+    });
+    _sessionManager->setTunnelMessageHandler([this](int mask, const std::string &payload) {
+        if (_tunnelManager)
+            _tunnelManager->onTunnelMessage(mask, payload);
+    });
 }
 
 // 设置存储文件夹
@@ -200,6 +219,12 @@ void SessionHelper::setStoragePath(const std::string &root, const std::string &f
         _sessionManager->setStorageRoot(root);
         _sessionManager->updateSaveFolder(folderName);
     }
+}
+
+void SessionHelper::setCacheDir(const std::string &path)
+{
+    if (!path.empty())
+        SecureConfig::setProfilePath(path);
 }
 
 // 设置设备名称
@@ -321,4 +346,21 @@ void SessionHelper::cancelControl(const std::string &controlId, int error,
     msg.stage = stage;
     const std::string jsonMsg = msg.as_json().serialize();
     _sessionManager->sendRpcRequest(_confirmTargetAddress, APPLY_CONTROL_CANCELED, jsonMsg);
+}
+
+// 隧道本地端口（B4）：监听 127.0.0.1:0，由 TunnelManager 返回实际端口。
+int SessionHelper::startTunnelForward(const std::string &serviceId)
+{
+    if (!_tunnelManager || _confirmTargetAddress.empty()) {
+        return 0;
+    }
+
+    return _tunnelManager->startLocalForward(serviceId);
+}
+
+void SessionHelper::stopTunnelForward(const std::string &serviceId)
+{
+    if (_tunnelManager) {
+        _tunnelManager->stopLocalForward(serviceId);
+    }
 }

@@ -108,6 +108,7 @@ class HomeActivity : AppActivity(), NavigationAdapter.OnNavigationListener {
         }
 
         mCooperation = JniCooperation()
+        mCooperation?.setCacheDir(cacheDir.absolutePath)
         val hosts = MainService.getIPv4s()
 
         viewModel = ViewModelProvider(this).get(SharedViewModel::class.java)

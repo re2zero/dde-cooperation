@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2024 UnionTech Software Technology Co., Ltd.
+// SPDX-FileCopyrightText: 2024 - 2026 UnionTech Software Technology Co., Ltd.
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -28,6 +28,7 @@ public:
     void setJavaCallback(CallBackHandler cb);
 
     void setSessionExtCallback(ExtenMessageHandler cb);
+    void setTunnelMessageHandler(std::function<void(int, const std::string &)> cb);
     void updatePin(const std::string &code);
     void setStorageRoot(const std::string &root);
     void updateSaveFolder(const std::string &folder);
@@ -42,6 +43,7 @@ public:
     void recvFiles(const std::string &ip, int port, const std::string &token, const std::vector<std::string> &names);
     void cancelSyncFile(const std::string &ip, const std::string &reason = "");
     void sendRpcRequest(const std::string &target, int type, const std::string &reqJson);
+    bool sendTunnelMessage(const std::string &target, int mask, const std::string &payload);
 
 
 private:

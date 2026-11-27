@@ -11,14 +11,22 @@
 
 namespace {
 
-// Android has no QStandardPaths; TMPDIR points at the app cache directory.
-// The certificate is regenerated when missing, and the client side does not
-// verify the peer chain, so a per-install self-signed certificate is enough.
+std::string &configuredProfile()
+{
+    static std::string path;
+    return path;
+}
+
+// Android has no QStandardPaths. The app passes its cache directory through
+// JNI; TMPDIR is only a fallback for debugging.
 std::string certificateFile()
 {
-    std::string profile = "/data/local/tmp";
-    if (const char *tmp = std::getenv("TMPDIR"); tmp && *tmp) {
-        profile = tmp;
+    std::string profile = configuredProfile();
+    if (profile.empty()) {
+        profile = "/data/local/tmp";
+        if (const char *tmp = std::getenv("TMPDIR"); tmp && *tmp) {
+            profile = tmp;
+        }
     }
 
     SslCertConf::ins()->generateCertificate(profile);
@@ -26,6 +34,11 @@ std::string certificateFile()
 }
 
 }   // namespace
+
+void SecureConfig::setProfilePath(const std::string &path)
+{
+    configuredProfile() = path;
+}
 
 std::shared_ptr<NetUtil::Asio::SSLContext> SecureConfig::serverContext()
 {

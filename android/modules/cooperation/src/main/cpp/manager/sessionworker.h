@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2024 UnionTech Software Technology Co., Ltd.
+// SPDX-FileCopyrightText: 2024 - 2026 UnionTech Software Technology Co., Ltd.
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -25,7 +25,11 @@ public:
 
     bool onStateChanged(int state, std::string &msg) override;
 
+    bool onTunnelMessage(const std::string &remote, const proto::OriginMessage &msg) override;
+
     void setExtMessageHandler(ExtenMessageHandler cb);
+
+    void setTunnelMessageHandler(std::function<void(int, const std::string &)> cb);
 
     void setCallbacks(std::shared_ptr<SessionCallback> cb);
 
@@ -37,6 +41,7 @@ public:
 
     std::string sendRequest(const std::string &target, const proto::OriginMessage &request);
     bool sendAsyncRequest(const std::string &target, const proto::OriginMessage &request);
+    bool sendTunnelMessage(const std::string &target, int mask, const std::string &payload);
 
     void updatePincode(const std::string &code);
     void updateLogin(const std::string &ip, bool logined);
@@ -71,6 +76,7 @@ private:
     std::shared_ptr<SessionCallback> _callback { nullptr };
 
     ExtenMessageHandler _extMsghandler { nullptr };
+    std::function<void(int, const std::string &)> _tunnelMsghandler { nullptr };
 
     std::string _savedPin = "";
     std::string _accessToken = "";

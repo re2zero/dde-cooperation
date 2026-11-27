@@ -19,6 +19,8 @@ class JniCooperation {
     external fun nativeVersion(): String
     external fun initNative(ip: String)
     external fun setStorageFolder(rootPath: String, dirName: String)
+    // 应用私有目录，用于生成会话 TLS 证书；必须在连接前设置。
+    external fun setCacheDir(path: String)
     external fun setDeviceName(nickName: String)
     external fun connectRemote(ip: String, port: Int, pin: String): Int
     external fun disconnectRemote()
@@ -27,11 +29,11 @@ class JniCooperation {
     external fun stopProjection(niceName: String)
     external fun getStatus(): Int
 
-    // 手机控制 PC（205-208）；隧道由 B4 实现，B3 只发控制信令。
+    // 手机控制 PC（205-208）；隧道本地转发见 startTunnelForward。
     external fun requestControl(controlId: String, flag: Int): Boolean
     external fun stopControl(controlId: String, reason: String)
     external fun cancelControl(controlId: String, error: Int, stage: String)
-    // 隧道本地端口；B4 实现，B3 返回 0。
+    // 隧道本地端口；0 表示会话未连接或服务不允许。
     external fun startTunnelForward(service: String): Int
     external fun stopTunnelForward(service: String)
 

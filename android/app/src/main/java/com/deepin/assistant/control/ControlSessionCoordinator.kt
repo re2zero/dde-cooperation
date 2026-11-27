@@ -6,10 +6,11 @@ package com.deepin.assistant.control
 
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import com.deepin.assistant.BuildConfig
 import com.deepin.assistant.services.MainService
 import com.deepin.assistant.ui.activity.RdpActivity
 import com.deepin.cooperation.JniCooperation
@@ -195,7 +196,8 @@ class ControlSessionController(
     private val launcher: Launcher,
     private val scheduler: Scheduler,
     private val tunnelPort: (String) -> Int = { 0 },
-    private val clock: () -> Long = System::currentTimeMillis,
+    // expiresAt is Unix epoch milliseconds (see protocol.md).
+    private val clock: () -> Long = { System.currentTimeMillis() },
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
 ) {
     interface Jni {
@@ -205,6 +207,7 @@ class ControlSessionController(
         fun sendProjection(deviceName: String, vncPort: Int)
         fun startTunnelForward(service: String): Int
         fun stopTunnelForward(service: String)
+        fun disconnectRemote()
     }
 
     interface Capture {
@@ -238,6 +241,7 @@ class ControlSessionController(
     private var deviceName: String? = null
     private var wasCasting = false
     private var capturePaused = false
+    private var tunnelStarted = false
 
     private companion object {
         const val TAG = "ControlSession"
@@ -346,9 +350,26 @@ class ControlSessionController(
 
         jni.stopControl(id, ControlReason.SWITCH_BACK)
         launcher.finishRdp()
+        stopTunnelIfNeeded()
         resumeCaptureIfNeeded()
         controlId = null
         setState(if (wasCasting) ControlState.CAST else ControlState.IDLE)
+    }
+
+    /**
+     * The default network disappeared while a control session was active.
+     * There is no session heartbeat on this path, so close the tunnel and let
+     * the UI fall back instead of showing a frozen remote desktop.
+     */
+    fun onNetworkLost() {
+        val stage = if (state == ControlState.PENDING) ControlStage.APPLY else ControlStage.ACTIVE
+        when (state) {
+            ControlState.PENDING, ControlState.STARTING, ControlState.CONTROLLING,
+            ControlState.RECONNECT_WAIT ->
+                fail(ControlError.SESSION_LOST, stage, sendCancel = false)
+            else -> return
+        }
+        jni.disconnectRemote()
     }
 
     fun onSessionDisconnected() {
@@ -356,6 +377,7 @@ class ControlSessionController(
         scheduler.cancel(TIMER_CONNECT)
         scheduler.cancel(TIMER_RECONNECT)
         launcher.finishRdp()
+        stopTunnelIfNeeded()
         resumeCaptureIfNeeded()
         controlId = null
         setState(ControlState.IDLE)
@@ -431,12 +453,13 @@ class ControlSessionController(
         capturePaused = true
 
         // The RDP server lives on the PC loopback; the phone reaches it through
-        // the session tunnel. B4 provides startTunnelForward("rdp").
+        // the session tunnel, one local forward per accepted control session.
         val localPort = tunnelPort(ControlMessage.RDP_SERVICE)
         if (localPort <= 0) {
             fail(ControlError.TUNNEL_UNAVAILABLE, ControlStage.STARTING)
             return
         }
+        tunnelStarted = true
 
         scheduler.postDelayed(TIMER_CONNECT, CONNECT_TIMEOUT_MS) {
             if (state == ControlState.STARTING) {
@@ -470,6 +493,7 @@ class ControlSessionController(
         scheduler.cancel(TIMER_CONNECT)
         scheduler.cancel(TIMER_RECONNECT)
         launcher.finishRdp()
+        stopTunnelIfNeeded()
         resumeCaptureIfNeeded()
         controlId = null
         setState(if (wasCasting) ControlState.CAST else ControlState.IDLE)
@@ -500,10 +524,17 @@ class ControlSessionController(
         }
 
         launcher.finishRdp()
+        stopTunnelIfNeeded()
         resumeCaptureIfNeeded()
         controlId = null
         setState(ControlState.IDLE)
         listener?.onError(error, stage)
+    }
+
+    private fun stopTunnelIfNeeded() {
+        if (!tunnelStarted) return
+        tunnelStarted = false
+        jni.stopTunnelForward(ControlMessage.RDP_SERVICE)
     }
 
     private fun resumeCaptureIfNeeded() {
@@ -526,8 +557,7 @@ class ControlSessionController(
 
 /**
  * The 206 payload carries no RDP port: the phone gets it from the session
- * tunnel (B4).  Until B4 lands, debug builds fall back to the fixed shadow
- * port so the client can be exercised with `adb reverse`.
+ * tunnel by forwarding the `rdp` service to a loopback port (B4).
  */
 
 object ControlSessionCoordinator {
@@ -537,7 +567,8 @@ object ControlSessionCoordinator {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var appContext: Context? = null
     private var activityRef: WeakReference<RdpActivity>? = null
-    private var listener: ControlSessionController.Listener? = null
+    private var externalListener: ControlSessionController.Listener? = null
+    private var networkCallbackRegistered = false
 
     private val scheduler = object : ControlSessionController.Scheduler {
         private val runnables = HashMap<String, Runnable>()
@@ -575,6 +606,8 @@ object ControlSessionCoordinator {
 
         override fun stopTunnelForward(service: String) =
             bridge.stopTunnelForward(service)
+
+        override fun disconnectRemote() = bridge.disconnectRemote()
     }
 
     private val capture = object : ControlSessionController.Capture {
@@ -616,35 +649,48 @@ object ControlSessionCoordinator {
 
     private val controller =
         ControlSessionController(jni, capture, launcher, scheduler, tunnelPort = { service ->
-            val port = jni.startTunnelForward(service)
-            if (port > 0) {
-                port
-            } else if (BuildConfig.DEBUG) {
-                // B4 replaces this with the real tunnel dialer.
-                33_900
-            } else {
-                0
-            }
+            jni.startTunnelForward(service)
         }).apply {
         listener = object : ControlSessionController.Listener {
             override fun onStateChanged(state: ControlState) {
-                listener?.onStateChanged(state)
+                externalListener?.onStateChanged(state)
             }
 
             override fun onError(error: Int, stage: String) {
                 Log.w(TAG, "control error $error at $stage")
-                listener?.onError(error, stage)
+                externalListener?.onError(error, stage)
             }
         }
     }
 
     fun init(context: Context, listener: ControlSessionController.Listener? = null) {
         appContext = context.applicationContext
-        this.listener = listener
+        this.externalListener = listener
+        registerNetworkCallback()
     }
 
     fun setListener(listener: ControlSessionController.Listener?) {
-        this.listener = listener
+        this.externalListener = listener
+    }
+
+    // A lost default network never reaches the session socket promptly (no
+    // heartbeat on this path), so react to the framework event and tear the
+    // tunnel down before the UI looks frozen.
+    private fun registerNetworkCallback() {
+        val context = appContext ?: return
+        if (networkCallbackRegistered) return
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return
+        try {
+            manager.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                override fun onLost(network: Network) {
+                    mainHandler.post { controller.onNetworkLost() }
+                }
+            })
+            networkCallbackRegistered = true
+        } catch (e: Exception) {
+            Log.w(TAG, "registerDefaultNetworkCallback failed", e)
+        }
     }
 
     fun attachRdpActivity(activity: RdpActivity) {
