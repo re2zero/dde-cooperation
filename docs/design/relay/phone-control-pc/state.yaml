@@ -1,13 +1,13 @@
 project: phone-control-pc
 protocol_version: 1
-updated_at: "2026-11-27T22:36:35+08:00"
+updated_at: "2026-11-28T00:33:03+08:00"
 current_baton: B5
-status: ready
-owner: null
+status: in_progress
+owner: zcode-main
 integration_branch: feature/phone-control-pc
 base_branch: master
-base_commit: a94d25fb3c4c8da8a2365397ad44d7155b13004a
-started_at: null
+base_commit: 3665fa41e1f00657a24459420a1cc6fc846275d9
+started_at: "2026-11-28T00:33:03+08:00"
 last_commit: a94d25fb
 last_good_commit: a94d25fb
 
@@ -83,10 +83,11 @@ batons:
     acceptance: "1080p/1440p 隧道端到端；流断开 0.86 s 重连；1080p/1440p 各 30 min；断网 <1 s 清理；切回 207"
   B5:
     title: 切换联调
-    status: ready
-    owner: null
+    status: in_progress
+    owner: zcode-main
     branch: feature/phone-control-pc
     depends_on: [B2, B3, B4, RQ5]
+    started_at: "2026-11-28T00:33:03+08:00"
     deliverable: 端到端切换 + 时序图
     acceptance: 20 次切换/无重复授权/失败回退
   B6:
