@@ -31,3 +31,11 @@
 - 测试：仅文档，`git diff --check` 通过；8 个 md 相对链接 0 broken；未跑代码测试。
 - 门禁：G2=decided_tunnel；G4=pending_review；G1/G3 pending。
 - 下一步：评审 `spec/`。通过后 B1 done、G4=go、释放 B2/B3/B4；未通过退回并写 blockers。
+
+## 2026-11-27 — B1 评审通过，释放 B2/B3/B4
+
+- 评审人 `re2zero` 确认：按推荐方案通过，D4/D10/D13 保持 v1，**不改协议**。
+- B1 `done`；`last_good_commit=91a6a6a3`；G4=go；G2=decided_tunnel；G1/G3 pending。
+- B2/B3/B4 置 `ready`；当前棒次 B2。
+- 下一动作：B2 先做 RQ1（内嵌 shadow、证书/凭据、100 次启停、1080p 基线），
+  记录 G1；随后实现 `RemoteControlServer`/`FreeRdpShadowServer` 与 205–208。

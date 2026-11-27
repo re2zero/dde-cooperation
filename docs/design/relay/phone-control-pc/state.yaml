@@ -1,27 +1,24 @@
 project: phone-control-pc
 protocol_version: 1
-updated_at: "2026-11-27T12:30:09+08:00"
-current_baton: B1
+updated_at: "2026-11-27T12:38:31+08:00"
+current_baton: B2
 status: ready
-owner: zcode-f50a
+owner: null
 integration_branch: feature/phone-control-pc
 base_branch: master
 base_commit: 519a46d3658c92883bf1c774008389cb734790d8
 started_at: "2026-11-27T11:52:00+08:00"
-last_commit: 1b0ae852
-last_good_commit: null
+last_commit: 91a6a6a3
+last_good_commit: 91a6a6a3
 
 review:
   spec_version: 1
-  status: pending
-  reviewer: null
+  status: approved
+  reviewer: re2zero
   requested_at: "2026-11-27T12:30:09+08:00"
+  approved_at: "2026-11-27T12:38:31+08:00"
   scope: "协议/状态机/接口/测试矩阵（docs/design/relay/phone-control-pc/spec/）"
-  open_items:
-    - "D4 认证方式：TLS + 自定义 Authenticate，关闭 NLA"
-    - "D10 切回投屏复用 201 + ASK_QUIET"
-    - "D13 异常断开 10 s 重连窗口"
-    - "G1 进程内嵌 vs helper（B2/RQ1 决定）"
+  decision: "按推荐方案通过；D4/D10/D13 保持 v1，不改协议"
 
 scope:
   platform: x11
@@ -41,22 +38,22 @@ gates:
   G1_embed_or_helper: pending
   G2_tunnel_or_direct: decided_tunnel
   G3_1080p_1440p_performance: pending
-  G4_go_no_go: pending_review
+  G4_go_no_go: go
 
 batons:
   B1:
     title: 规范冻结
-    status: ready
+    status: done
     owner: zcode-f50a
     branch: feature/phone-control-pc
     depends_on: []
     started_at: "2026-11-27T11:52:00+08:00"
     last_commit: 1b0ae852
     deliverable: spec/ 协议/状态机/接口/测试矩阵评审版
-    acceptance: 评审通过（pending）
+    acceptance: 评审通过（2026-11-27，re2zero）
   B2:
     title: PC 服务端
-    status: pending
+    status: ready
     owner: null
     branch: relay/b2-pc
     depends_on: [B1, RQ1]
@@ -64,7 +61,7 @@ batons:
     acceptance: token/证书/start/stop/1080p+1440p
   B3:
     title: Android 客户端
-    status: pending
+    status: ready
     owner: null
     branch: relay/b3-android
     depends_on: [B1, RQ2]
@@ -72,7 +69,7 @@ batons:
     acceptance: 连接/输入/证书/30 min
   B4:
     title: Android 隧道
-    status: pending
+    status: ready
     owner: null
     branch: relay/b4-tunnel
     depends_on: [B1, RQ3]
@@ -132,8 +129,9 @@ known_issues:
   - "中文输入/剪贴板/音频/多屏/4K/Wayland 不在本期范围"
 
 next_actions:
-  - "评审 spec/：重点 D4 认证、D10 201+ASK_QUIET、D13 10 s 重连窗口"
-  - "评审通过后：B1 置 done、G4=go、B2/B3/B4 置 ready；未通过则退回并写 blockers"
-  - "B2 前完成 RQ1，记录 G1（进程内嵌/helper）与 100 次启停测量"
+  - "B2：先做 RQ1（内嵌 shadow、证书/凭据、100 次启停、1080p 基线），再实现 RemoteControlServer"
+  - "B3：FreeRDP 构建 + freeRDPCore/RdpActivity + 证书固定/输入"
+  - "B4：Android 隧道 dialer + rdp 服务"
+  - "B5 前合入集成分支；每棒交接更新 state/log"
 
 blockers: []
