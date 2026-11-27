@@ -1,0 +1,694 @@
+// SPDX-FileCopyrightText: 2026 UnionTech Software Technology Co., Ltd.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package com.deepin.assistant.control
+
+import android.content.Context
+import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import com.deepin.assistant.BuildConfig
+import com.deepin.assistant.services.MainService
+import com.deepin.assistant.ui.activity.RdpActivity
+import com.deepin.cooperation.JniCooperation
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import java.lang.ref.WeakReference
+import java.util.UUID
+
+/**
+ * Phone side of the 205-208 control protocol.
+ *
+ * <p>The state machine is intentionally split from Android so it can be
+ * exercised by JVM unit tests: [ControlSessionController] takes JNI, capture,
+ * launcher and scheduler seams; the [ControlSessionCoordinator] singleton wires
+ * them to the real application.</p>
+ */
+enum class ControlState {
+    IDLE,
+    CAST,
+    PENDING,
+    STARTING,
+    CONTROLLING,
+    RECONNECT_WAIT,
+    STOPPING,
+}
+
+object ControlError {
+    const val OK = 0
+    const val BUSY = 1
+    const val REJECTED = 2
+    const val DISABLED = 3
+    const val UNSUPPORTED = 4
+    const val INTERNAL = 5
+    const val TIMEOUT = 6
+    const val AUTH_FAILED = 7
+    const val TLS_FAILED = 8
+    const val TUNNEL_UNAVAILABLE = 9
+    const val NO_DISPLAY = 10
+    const val PROTOCOL_ERROR = 11
+    const val SESSION_LOST = 12
+    const val ALREADY_ACTIVE = 13
+    const val RESOLUTION_UNSUPPORTED = 14
+    const val CANCELED = 15
+}
+
+object ControlStage {
+    const val APPLY = "apply"
+    const val STARTING = "starting"
+    const val CONNECTING = "connecting"
+    const val ACTIVE = "active"
+}
+
+object ControlReason {
+    const val SWITCH_BACK = "switch_back"
+    const val SESSION_END = "session_end"
+}
+
+/** Parsed 206/207/208 payload. */
+data class ControlMessage(
+    val version: Int,
+    val flag: Int,
+    val controlId: String,
+    val service: String,
+    val username: String,
+    val password: String,
+    val certFingerprint: String,
+    val width: Int,
+    val height: Int,
+    val fps: Int,
+    val expiresAt: Long,
+    val error: Int,
+    val reason: String,
+    val stage: String,
+) {
+    fun isAccepted(now: Long): Boolean {
+        if (version != PROTOCOL_VERSION) return false
+        if (flag != REPLY_ACCEPT || error != ControlError.OK) return false
+        if (service != RDP_SERVICE) return false
+        if (username.isEmpty() || password.isEmpty()) return false
+        if (!ControlMessages.isValidFingerprint(certFingerprint)) return false
+        if (width !in 1..MAX_WIDTH || height !in 1..MAX_HEIGHT) return false
+        if (fps !in 1..MAX_FPS) return false
+        return expiresAt > now
+    }
+
+    companion object {
+        const val PROTOCOL_VERSION = 1
+        const val RDP_SERVICE = "rdp"
+        const val REPLY_ACCEPT = 30
+        const val REPLY_REJECT = 32
+        const val MAX_WIDTH = 2560
+        const val MAX_HEIGHT = 1440
+        const val MAX_FPS = 120
+    }
+}
+
+data class RdpSessionInfo(
+    val controlId: String,
+    val host: String,
+    val port: Int,
+    val username: String,
+    val password: String,
+    val certFingerprint: String,
+    val width: Int,
+    val height: Int,
+    val fps: Int,
+)
+
+object ControlMessages {
+    private val controlIdPattern =
+        Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+    private val fingerprintPattern = Regex("^sha256:[0-9a-f]{64}$")
+
+    fun isValidControlId(id: String): Boolean = controlIdPattern.matches(id)
+
+    fun isValidFingerprint(value: String): Boolean = fingerprintPattern.matches(value)
+
+    fun isValidReason(reason: String): Boolean =
+        reason == "switch_back" || reason == "user" || reason == "cast_resume" ||
+            reason == "session_end" || reason == "timeout"
+
+    fun isValidStage(stage: String): Boolean =
+        stage == ControlStage.APPLY || stage == ControlStage.STARTING ||
+            stage == ControlStage.CONNECTING || stage == ControlStage.ACTIVE
+
+    fun isValidError(error: Int): Boolean = error in ControlError.OK..ControlError.CANCELED
+
+    fun parse(json: String): ControlMessage? {
+        if (json.isBlank() || json.toByteArray(Charsets.UTF_8).size > 16 * 1024) return null
+        val obj = try {
+            JsonParser.parseString(json) as? JsonObject
+        } catch (e: Exception) {
+            null
+        } ?: return null
+
+        fun str(name: String): String =
+            if (obj.has(name) && obj.get(name).isJsonPrimitive) obj.get(name).asString else ""
+
+        fun int(name: String, default: Int = 0): Int =
+            if (obj.has(name) && obj.get(name).isJsonPrimitive) {
+                try {
+                    obj.get(name).asInt
+                } catch (e: Exception) {
+                    default
+                }
+            } else {
+                default
+            }
+
+        fun long(name: String, default: Long = 0L): Long =
+            if (obj.has(name) && obj.get(name).isJsonPrimitive) {
+                try {
+                    obj.get(name).asLong
+                } catch (e: Exception) {
+                    default
+                }
+            } else {
+                default
+            }
+
+        return ControlMessage(
+            version = int("v", -1),
+            flag = int("flag", -1),
+            controlId = str("controlId"),
+            service = str("service"),
+            username = str("username"),
+            password = str("password"),
+            certFingerprint = str("certFingerprint"),
+            width = int("width"),
+            height = int("height"),
+            fps = int("fps", 30),
+            expiresAt = long("expiresAt"),
+            error = int("error", -1),
+            reason = str("reason"),
+            stage = str("stage"),
+        )
+    }
+}
+
+class ControlSessionController(
+    private val jni: Jni,
+    private val capture: Capture,
+    private val launcher: Launcher,
+    private val scheduler: Scheduler,
+    private val tunnelPort: (String) -> Int = { 0 },
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val idGenerator: () -> String = { UUID.randomUUID().toString() },
+) {
+    interface Jni {
+        fun requestControl(controlId: String, flag: Int): Boolean
+        fun stopControl(controlId: String, reason: String)
+        fun cancelControl(controlId: String, error: Int, stage: String)
+        fun sendProjection(deviceName: String, vncPort: Int)
+        fun startTunnelForward(service: String): Int
+        fun stopTunnelForward(service: String)
+    }
+
+    interface Capture {
+        fun pause()
+        fun resume()
+    }
+
+    interface Launcher {
+        fun launchRdp(info: RdpSessionInfo)
+        fun finishRdp()
+    }
+
+    interface Scheduler {
+        fun postDelayed(token: String, delayMs: Long, action: () -> Unit)
+        fun cancel(token: String?)
+    }
+
+    interface Listener {
+        fun onStateChanged(state: ControlState)
+        fun onError(error: Int, stage: String)
+    }
+
+    var listener: Listener? = null
+
+    var state: ControlState = ControlState.IDLE
+        private set
+
+    var controlId: String? = null
+        private set
+
+    private var deviceName: String? = null
+    private var wasCasting = false
+    private var capturePaused = false
+
+    private companion object {
+        const val TAG = "ControlSession"
+        const val TIMER_RESULT = "result"
+        const val TIMER_CONNECT = "connect"
+        const val TIMER_RECONNECT = "reconnect"
+        const val RESULT_TIMEOUT_MS = 60_000L
+        const val CONNECT_TIMEOUT_MS = 5_000L
+        const val RECONNECT_WINDOW_MS = 10_000L
+        const val VNC_PORT = 5900
+
+        // Wire masks; kept local so JVM unit tests never load the JNI class.
+        const val RPC_APPLY_CONTROL = 205
+        const val RPC_APPLY_CONTROL_RESULT = 206
+        const val RPC_APPLY_CONTROL_STOP = 207
+        const val RPC_APPLY_CONTROL_CANCELED = 208
+    }
+
+    fun setCasting(casting: Boolean) {
+        if (state == ControlState.IDLE || state == ControlState.CAST) {
+            state = if (casting) ControlState.CAST else ControlState.IDLE
+            listener?.onStateChanged(state)
+        }
+    }
+
+    fun requestControl(deviceName: String, wasCasting: Boolean): Boolean {
+        if (state != ControlState.IDLE && state != ControlState.CAST) {
+            Log.w(TAG, "requestControl ignored in state $state")
+            return false
+        }
+
+        val id = idGenerator()
+        this.controlId = id
+        this.deviceName = deviceName
+        this.wasCasting = wasCasting
+        setState(ControlState.PENDING)
+
+        if (!jni.requestControl(id, 10)) { // ASK_NEEDCONFIRM
+            fail(ControlError.UNSUPPORTED, ControlStage.APPLY)
+            return false
+        }
+
+        scheduler.postDelayed(TIMER_RESULT, RESULT_TIMEOUT_MS) {
+            if (state == ControlState.PENDING) {
+                fail(ControlError.TIMEOUT, ControlStage.APPLY)
+            }
+        }
+        return true
+    }
+
+    fun onRpcResult(type: Int, response: String) {
+        when (type) {
+            RPC_APPLY_CONTROL -> onApplyResponse(response)
+            RPC_APPLY_CONTROL_RESULT -> onControlResult(response)
+            RPC_APPLY_CONTROL_STOP -> onPeerStop(response)
+            RPC_APPLY_CONTROL_CANCELED -> onPeerCanceled(response)
+            else -> Unit
+        }
+    }
+
+    fun onRdpConnected(id: String) {
+        if (controlId != id) return
+        if (state != ControlState.STARTING && state != ControlState.RECONNECT_WAIT) return
+
+        scheduler.cancel(TIMER_CONNECT)
+        scheduler.cancel(TIMER_RECONNECT)
+        setState(ControlState.CONTROLLING)
+    }
+
+    fun onRdpDisconnected(id: String, error: Int) {
+        if (controlId != id) return
+
+        when (state) {
+            ControlState.CONTROLLING -> {
+                setState(ControlState.RECONNECT_WAIT)
+                scheduler.postDelayed(TIMER_RECONNECT, RECONNECT_WINDOW_MS) {
+                    if (state == ControlState.RECONNECT_WAIT) {
+                        fail(ControlError.SESSION_LOST, ControlStage.ACTIVE)
+                    }
+                }
+            }
+
+            ControlState.RECONNECT_WAIT -> {
+                // The activity gave up reconnecting.
+                fail(if (error != ControlError.OK) error else ControlError.SESSION_LOST,
+                    ControlStage.ACTIVE)
+            }
+
+            ControlState.STARTING -> {
+                fail(if (error != ControlError.OK) error else ControlError.AUTH_FAILED,
+                    ControlStage.CONNECTING)
+            }
+
+            else -> Unit
+        }
+    }
+
+    fun switchBackToCast() {
+        val id = controlId ?: return
+        if (state == ControlState.IDLE || state == ControlState.STOPPING) return
+
+        scheduler.cancel(TIMER_RESULT)
+        scheduler.cancel(TIMER_CONNECT)
+        scheduler.cancel(TIMER_RECONNECT)
+        setState(ControlState.STOPPING)
+
+        jni.stopControl(id, ControlReason.SWITCH_BACK)
+        launcher.finishRdp()
+        resumeCaptureIfNeeded()
+        controlId = null
+        setState(if (wasCasting) ControlState.CAST else ControlState.IDLE)
+    }
+
+    fun onSessionDisconnected() {
+        scheduler.cancel(TIMER_RESULT)
+        scheduler.cancel(TIMER_CONNECT)
+        scheduler.cancel(TIMER_RECONNECT)
+        launcher.finishRdp()
+        resumeCaptureIfNeeded()
+        controlId = null
+        setState(ControlState.IDLE)
+    }
+
+    private fun onApplyResponse(response: String) {
+        if (state != ControlState.PENDING) return
+        if (response.isBlank()) {
+            // Old PC: the session layer answers an unknown mask with an empty body.
+            // The request was never queued, so no 208 is sent.
+            fail(ControlError.UNSUPPORTED, ControlStage.APPLY, sendCancel = false)
+            return
+        }
+
+        val flag: Int
+        val error: Int
+        try {
+            val json = JsonParser.parseString(response) as JsonObject
+            flag = json.get("flag").asInt
+            error = json.get("error")?.asInt ?: 0
+        } catch (e: Exception) {
+            fail(ControlError.PROTOCOL_ERROR, ControlStage.APPLY, sendCancel = false)
+            return
+        }
+
+        when (flag) {
+            20 -> Unit // DO_WAIT: the PC is showing its confirmation dialog.
+            14 -> fail(ControlError.CANCELED, ControlStage.APPLY, sendCancel = false) // ASK_CANCELED
+            22 -> fail(
+                // DO_DONE: the request was not queued; the body carries why.
+                if (error != ControlError.OK && ControlMessages.isValidError(error)) {
+                    error
+                } else {
+                    ControlError.PROTOCOL_ERROR
+                },
+                ControlStage.APPLY,
+                sendCancel = false
+            )
+            else -> fail(ControlError.PROTOCOL_ERROR, ControlStage.APPLY, sendCancel = false)
+        }
+    }
+
+    private fun onControlResult(response: String) {
+        if (state != ControlState.PENDING) return
+
+        val message = ControlMessages.parse(response)
+        if (message == null || message.controlId != controlId ||
+            message.version != ControlMessage.PROTOCOL_VERSION || !ControlMessages.isValidError(
+                message.error
+            )
+        ) {
+            fail(ControlError.PROTOCOL_ERROR, ControlStage.APPLY)
+            return
+        }
+
+        if (message.flag == ControlMessage.REPLY_REJECT) {
+            fail(
+                if (message.error != ControlError.OK) message.error else ControlError.REJECTED,
+                ControlStage.APPLY,
+                sendCancel = false
+            )
+            return
+        }
+
+        if (!message.isAccepted(clock())) {
+            fail(ControlError.PROTOCOL_ERROR, ControlStage.APPLY)
+            return
+        }
+
+        scheduler.cancel(TIMER_RESULT)
+        setState(ControlState.STARTING)
+        capture.pause()
+        capturePaused = true
+
+        // The RDP server lives on the PC loopback; the phone reaches it through
+        // the session tunnel. B4 provides startTunnelForward("rdp").
+        val localPort = tunnelPort(ControlMessage.RDP_SERVICE)
+        if (localPort <= 0) {
+            fail(ControlError.TUNNEL_UNAVAILABLE, ControlStage.STARTING)
+            return
+        }
+
+        scheduler.postDelayed(TIMER_CONNECT, CONNECT_TIMEOUT_MS) {
+            if (state == ControlState.STARTING) {
+                fail(ControlError.TIMEOUT, ControlStage.CONNECTING)
+            }
+        }
+
+        launcher.launchRdp(
+            RdpSessionInfo(
+                controlId = message.controlId,
+                host = "127.0.0.1",
+                port = localPort,
+                username = message.username,
+                password = message.password,
+                certFingerprint = message.certFingerprint,
+                width = message.width,
+                height = message.height,
+                fps = message.fps,
+            )
+        )
+    }
+
+    private fun onPeerStop(response: String) {
+        val message = ControlMessages.parse(response) ?: return
+        if (message.controlId != controlId || message.version != ControlMessage.PROTOCOL_VERSION) return
+        if (message.flag != 12 || !ControlMessages.isValidReason(message.reason)) return
+        if (state == ControlState.IDLE || state == ControlState.STOPPING) return
+
+        // The PC ended the control session on its side; fall back to casting.
+        scheduler.cancel(TIMER_RESULT)
+        scheduler.cancel(TIMER_CONNECT)
+        scheduler.cancel(TIMER_RECONNECT)
+        launcher.finishRdp()
+        resumeCaptureIfNeeded()
+        controlId = null
+        setState(if (wasCasting) ControlState.CAST else ControlState.IDLE)
+    }
+
+    private fun onPeerCanceled(response: String) {
+        val message = ControlMessages.parse(response) ?: return
+        if (message.controlId != controlId || message.version != ControlMessage.PROTOCOL_VERSION) return
+        if (message.flag != 12 || !ControlMessages.isValidError(message.error) ||
+            !ControlMessages.isValidStage(message.stage)
+        ) {
+            return
+        }
+
+        fail(message.error, message.stage, sendCancel = false)
+    }
+
+    private fun fail(error: Int, stage: String, sendCancel: Boolean = true) {
+        val id = controlId
+        if (state == ControlState.IDLE || state == ControlState.STOPPING) return
+
+        scheduler.cancel(TIMER_RESULT)
+        scheduler.cancel(TIMER_CONNECT)
+        scheduler.cancel(TIMER_RECONNECT)
+
+        if (sendCancel && id != null) {
+            jni.cancelControl(id, error, stage)
+        }
+
+        launcher.finishRdp()
+        resumeCaptureIfNeeded()
+        controlId = null
+        setState(ControlState.IDLE)
+        listener?.onError(error, stage)
+    }
+
+    private fun resumeCaptureIfNeeded() {
+        if (!capturePaused) return
+        capturePaused = false
+        capture.resume()
+        val name = deviceName
+        if (wasCasting && !name.isNullOrEmpty()) {
+            jni.sendProjection(name, VNC_PORT)
+        }
+    }
+
+    private fun setState(newState: ControlState) {
+        if (state == newState) return
+        state = newState
+        Log.i(TAG, "state -> $newState")
+        listener?.onStateChanged(newState)
+    }
+}
+
+/**
+ * The 206 payload carries no RDP port: the phone gets it from the session
+ * tunnel (B4).  Until B4 lands, debug builds fall back to the fixed shadow
+ * port so the client can be exercised with `adb reverse`.
+ */
+
+object ControlSessionCoordinator {
+    private const val TAG = "ControlSession"
+    private const val VNC_PORT = 5900
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var appContext: Context? = null
+    private var activityRef: WeakReference<RdpActivity>? = null
+    private var listener: ControlSessionController.Listener? = null
+
+    private val scheduler = object : ControlSessionController.Scheduler {
+        private val runnables = HashMap<String, Runnable>()
+
+        override fun postDelayed(token: String, delayMs: Long, action: () -> Unit) {
+            cancel(token)
+            val runnable = Runnable { runnables.remove(token); action() }
+            runnables[token] = runnable
+            mainHandler.postDelayed(runnable, delayMs)
+        }
+
+        override fun cancel(token: String?) {
+            token ?: return
+            runnables.remove(token)?.let { mainHandler.removeCallbacks(it) }
+        }
+    }
+
+    private val jni = object : ControlSessionController.Jni {
+        private val bridge = JniCooperation()
+
+        override fun requestControl(controlId: String, flag: Int): Boolean =
+            bridge.requestControl(controlId, flag)
+
+        override fun stopControl(controlId: String, reason: String) =
+            bridge.stopControl(controlId, reason)
+
+        override fun cancelControl(controlId: String, error: Int, stage: String) =
+            bridge.cancelControl(controlId, error, stage)
+
+        override fun sendProjection(deviceName: String, vncPort: Int) =
+            bridge.sendProjection(deviceName, vncPort)
+
+        override fun startTunnelForward(service: String): Int =
+            bridge.startTunnelForward(service)
+
+        override fun stopTunnelForward(service: String) =
+            bridge.stopTunnelForward(service)
+    }
+
+    private val capture = object : ControlSessionController.Capture {
+        override fun pause() {
+            MainService.pauseCaptureForControl()
+        }
+
+        override fun resume() {
+            MainService.resumeCaptureAfterControl()
+        }
+    }
+
+    private val launcher = object : ControlSessionController.Launcher {
+        override fun launchRdp(info: RdpSessionInfo) {
+            val context = appContext ?: return
+            val intent = Intent(context, RdpActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                putExtra(RdpActivity.EXTRA_CONTROL_ID, info.controlId)
+                putExtra(RdpActivity.EXTRA_RDP_HOST, info.host)
+                putExtra(RdpActivity.EXTRA_RDP_PORT, info.port)
+                putExtra(RdpActivity.EXTRA_RDP_USER, info.username)
+                putExtra(RdpActivity.EXTRA_RDP_PASSWORD, info.password)
+                putExtra(RdpActivity.EXTRA_RDP_CERT_FINGERPRINT, info.certFingerprint)
+                putExtra(RdpActivity.EXTRA_RDP_WIDTH, info.width)
+                putExtra(RdpActivity.EXTRA_RDP_HEIGHT, info.height)
+                putExtra(RdpActivity.EXTRA_RDP_FPS, info.fps)
+            }
+            context.startActivity(intent)
+        }
+
+        override fun finishRdp() {
+            activityRef?.get()?.let { activity ->
+                if (!activity.isFinishing) {
+                    activity.finish()
+                }
+            }
+        }
+    }
+
+    private val controller =
+        ControlSessionController(jni, capture, launcher, scheduler, tunnelPort = { service ->
+            val port = jni.startTunnelForward(service)
+            if (port > 0) {
+                port
+            } else if (BuildConfig.DEBUG) {
+                // B4 replaces this with the real tunnel dialer.
+                33_900
+            } else {
+                0
+            }
+        }).apply {
+        listener = object : ControlSessionController.Listener {
+            override fun onStateChanged(state: ControlState) {
+                listener?.onStateChanged(state)
+            }
+
+            override fun onError(error: Int, stage: String) {
+                Log.w(TAG, "control error $error at $stage")
+                listener?.onError(error, stage)
+            }
+        }
+    }
+
+    fun init(context: Context, listener: ControlSessionController.Listener? = null) {
+        appContext = context.applicationContext
+        this.listener = listener
+    }
+
+    fun setListener(listener: ControlSessionController.Listener?) {
+        this.listener = listener
+    }
+
+    fun attachRdpActivity(activity: RdpActivity) {
+        activityRef = WeakReference(activity)
+    }
+
+    fun detachRdpActivity(activity: RdpActivity) {
+        if (activityRef?.get() === activity) {
+            activityRef = null
+        }
+    }
+
+    fun setCasting(casting: Boolean) = controller.setCasting(casting)
+
+    fun requestControl(deviceName: String): Boolean {
+        val casting = MainService.isServerActive()
+        return controller.requestControl(deviceName, casting)
+    }
+
+    fun onRpcResult(type: Int, response: String) {
+        mainHandler.post { controller.onRpcResult(type, response) }
+    }
+
+    fun onRdpConnected(controlId: String) {
+        mainHandler.post { controller.onRdpConnected(controlId) }
+    }
+
+    fun onRdpDisconnected(controlId: String, error: Int) {
+        mainHandler.post { controller.onRdpDisconnected(controlId, error) }
+    }
+
+    fun switchBackToCast() {
+        mainHandler.post { controller.switchBackToCast() }
+    }
+
+    fun onSessionDisconnected() {
+        mainHandler.post { controller.onSessionDisconnected() }
+    }
+
+    fun isControlling(): Boolean = controller.state == ControlState.CONTROLLING
+
+    fun getState(): ControlState = controller.state
+
+    fun getControlId(): String? = controller.controlId
+
+    fun vncPort(): Int = VNC_PORT
+}

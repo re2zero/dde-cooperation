@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2024 UnionTech Software Technology Co., Ltd.
+// SPDX-FileCopyrightText: 2024 - 2026 UnionTech Software Technology Co., Ltd.
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -28,6 +28,11 @@ public:
     void requestConnect(const std::string &resolution);
     void requestProjection(const std::string &myNick, int vncPort);
     void requestStopProjection(const std::string &myNick);
+
+    // phone-control-PC request (205-208)
+    bool requestControl(const std::string &controlId, int flag);
+    void stopControl(const std::string &controlId, const std::string &reason);
+    void cancelControl(const std::string &controlId, int error, const std::string &stage);
 
 private:
     explicit SessionHelper();

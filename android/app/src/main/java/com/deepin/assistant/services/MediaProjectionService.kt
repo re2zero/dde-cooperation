@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2024 UnionTech Software Technology Co., Ltd.
+// SPDX-FileCopyrightText: 2024 - 2026 UnionTech Software Technology Co., Ltd.
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -43,6 +43,8 @@ class MediaProjectionService : Service() {
 
     private var mHasPortraitInLandscapeWorkaroundApplied = false
     private var mHasPortraitInLandscapeWorkaroundSet = false
+    private var mCallbackRegistered = false
+    private var mPaused = false
 
     override fun onBind(intent: Intent): IBinder? {
         return null
@@ -147,23 +149,26 @@ class MediaProjectionService : Service() {
         }
 
         // Android 14 and newer require this callback
-        mMediaProjection!!.registerCallback(
-            object : MediaProjection.Callback() {
-                override fun onStop() {
-                    Log.d(TAG, "callback: onStop")
-                    super.onStop()
-                }
+        if (!mCallbackRegistered) {
+            mMediaProjection!!.registerCallback(
+                object : MediaProjection.Callback() {
+                    override fun onStop() {
+                        Log.d(TAG, "callback: onStop")
+                        super.onStop()
+                    }
 
-                override fun onCapturedContentResize(width: Int, height: Int) {
-                    Log.d(TAG, "callback: onCapturedContentResize " + width + "x" + height)
-                }
+                    override fun onCapturedContentResize(width: Int, height: Int) {
+                        Log.d(TAG, "callback: onCapturedContentResize " + width + "x" + height)
+                    }
 
-                override fun onCapturedContentVisibilityChanged(isVisible: Boolean) {
-                    Log.d(TAG, "callback: onCapturedContentVisibilityChanged $isVisible")
-                }
-            },
-            null
-        )
+                    override fun onCapturedContentVisibilityChanged(isVisible: Boolean) {
+                        Log.d(TAG, "callback: onCapturedContentVisibilityChanged $isVisible")
+                    }
+                },
+                null
+            )
+            mCallbackRegistered = true
+        }
 
         if (mImageReader != null) mImageReader!!.close()
 
@@ -321,6 +326,7 @@ class MediaProjectionService : Service() {
     }
 
     private fun stopScreenCapture() {
+        mPaused = false
         try {
             mVirtualDisplay!!.release()
             mVirtualDisplay = null
@@ -331,6 +337,42 @@ class MediaProjectionService : Service() {
         if (mMediaProjection != null) {
             mMediaProjection!!.stop()
             mMediaProjection = null
+        }
+    }
+
+    /**
+     * Phone-control-PC: release the VirtualDisplay/ImageReader but keep the
+     * MediaProjection token alive, so resuming does not ask the user again.
+     * Returns whether a live capture was actually paused.
+     */
+    fun pauseCapture(): Boolean {
+        Log.d(TAG, "pauseCapture")
+        val hadCapture = mVirtualDisplay != null || mImageReader != null
+        try {
+            mVirtualDisplay?.release()
+        } catch (e: Exception) {
+            //unused
+        }
+        mVirtualDisplay = null
+
+        try {
+            mImageReader?.close()
+        } catch (e: Exception) {
+            //unused
+        }
+        mImageReader = null
+        if (!hadCapture) return false
+        mPaused = true
+        return true
+    }
+
+    /** Recreate the VirtualDisplay with the retained MediaProjection token. */
+    fun resumeCapture() {
+        Log.d(TAG, "resumeCapture")
+        if (!mPaused) return
+        mPaused = false
+        if (mMediaProjection != null) {
+            startScreenCapture()
         }
     }
 
@@ -360,6 +402,19 @@ class MediaProjectionService : Service() {
             } catch (e: NullPointerException) {
                 //unused
             }
+        }
+
+        @JvmStatic
+        fun pauseCaptureForControl(): Boolean {
+            val service = instance ?: return false
+            return service.pauseCapture()
+        }
+
+        @JvmStatic
+        fun resumeCaptureAfterControl(): Boolean {
+            val service = instance ?: return false
+            service.resumeCapture()
+            return true
         }
     }
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2024 UnionTech Software Technology Co., Ltd.
+// SPDX-FileCopyrightText: 2024 - 2026 UnionTech Software Technology Co., Ltd.
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -892,12 +892,48 @@ class MainService : Service() {
 
         private var instance: MainService? = null
 
+        /** True when phone-control-PC paused the screenshot fallback backend. */
+        private var fallbackCapturePaused = false
+
         fun isServerActive(): Boolean {
             return try {
                 instance!!.mDroidJni!!.vncIsActive()
             } catch (ignored: java.lang.Exception) {
                 false
             }
+        }
+
+        /**
+         * Pause screen capture for phone-control-PC without stopping the
+         * MediaProjection token. Returns whether a capture backend was paused.
+         */
+        @JvmStatic
+        fun pauseCaptureForControl(): Boolean {
+            if (MediaProjectionService.pauseCaptureForControl()) {
+                return true
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && InputService.isTakingScreenShots) {
+                InputService.takeScreenShots(false)
+                fallbackCapturePaused = true
+                return true
+            }
+            return false
+        }
+
+        /** Resume the capture backend paused by [pauseCaptureForControl]. */
+        @JvmStatic
+        fun resumeCaptureAfterControl(): Boolean {
+            if (MediaProjectionService.resumeCaptureAfterControl()) {
+                return true
+            }
+            if (fallbackCapturePaused) {
+                fallbackCapturePaused = false
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    InputService.takeScreenShots(true)
+                }
+                return true
+            }
+            return false
         }
 
         /**

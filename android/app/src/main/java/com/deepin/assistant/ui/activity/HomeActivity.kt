@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2024 UnionTech Software Technology Co., Ltd.
+// SPDX-FileCopyrightText: 2024 - 2026 UnionTech Software Technology Co., Ltd.
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -32,6 +32,7 @@ import androidx.viewpager.widget.ViewPager
 import com.deepin.assistant.R
 import com.deepin.assistant.app.AppActivity
 import com.deepin.assistant.app.AppFragment
+import com.deepin.assistant.control.ControlSessionCoordinator
 import com.deepin.assistant.manager.ActivityManager
 import com.deepin.assistant.model.SharedViewModel
 import com.deepin.assistant.other.DoubleClickHelper
@@ -124,6 +125,7 @@ class HomeActivity : AppActivity(), NavigationAdapter.OnNavigationListener {
                 Log.d(TAG, "Connection changed: result $result, reason: $reason")
                 when (result) {
                     JniCooperation.CONNECT_STATUS_FALSE -> {
+                        ControlSessionCoordinator.onSessionDisconnected()
                         toast(R.string.scan_activity_disconnect)
                         start(this@HomeActivity, FirstFragment::class.java)
                         initScreenMirroring()
@@ -135,6 +137,12 @@ class HomeActivity : AppActivity(), NavigationAdapter.OnNavigationListener {
             override fun onAsyncRpcResult(type: Int, response: String) {
                 Log.d(TAG, "Async RPC result: type $type, response: $response")
                 when (type) {
+                    JniCooperation.RPC_APPLY_CONTROL,
+                    JniCooperation.RPC_APPLY_CONTROL_RESULT,
+                    JniCooperation.RPC_APPLY_CONTROL_STOP,
+                    JniCooperation.RPC_APPLY_CONTROL_CANCELED -> {
+                        ControlSessionCoordinator.onRpcResult(type, response ?: "")
+                    }
                     JniCooperation.RPC_APPLY_LOGIN -> {
                         //type 1000, response: {"auth":"thatsgood","name":"10.8.11.52"}
                         if (response.isNullOrEmpty()) {

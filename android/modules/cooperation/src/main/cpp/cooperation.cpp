@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2024 UnionTech Software Technology Co., Ltd.
+// SPDX-FileCopyrightText: 2024 - 2026 UnionTech Software Technology Co., Ltd.
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -92,4 +92,52 @@ JNIEXPORT jint JNICALL
 Java_com_deepin_cooperation_JniCooperation_getStatus(JNIEnv *env, jobject thiz) {
     jint result = 0;
     return result;
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_deepin_cooperation_JniCooperation_requestControl(JNIEnv *env, jobject thiz,
+                                                          jstring control_id, jint flag) {
+    std::string controlId = jstringToString(env, control_id);
+    return SessionHelper::getInstance().requestControl(controlId, flag) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_deepin_cooperation_JniCooperation_stopControl(JNIEnv *env, jobject thiz,
+                                                        jstring control_id, jstring reason) {
+    std::string controlId = jstringToString(env, control_id);
+    std::string stopReason = jstringToString(env, reason);
+    SessionHelper::getInstance().stopControl(controlId, stopReason);
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_deepin_cooperation_JniCooperation_cancelControl(JNIEnv *env, jobject thiz,
+                                                          jstring control_id, jint error,
+                                                          jstring stage) {
+    std::string controlId = jstringToString(env, control_id);
+    std::string cancelStage = jstringToString(env, stage);
+    SessionHelper::getInstance().cancelControl(controlId, error, cancelStage);
+}
+
+extern "C"
+JNIEXPORT jint JNICALL
+Java_com_deepin_cooperation_JniCooperation_startTunnelForward(JNIEnv *env, jobject thiz,
+                                                               jstring service) {
+    // B4 owns the tunnel dialer. Until then the phone cannot reach the PC
+    // loopback; debug builds fall back to an adb reverse port.
+    (void) env;
+    (void) thiz;
+    (void) service;
+    return 0;
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_deepin_cooperation_JniCooperation_stopTunnelForward(JNIEnv *env, jobject thiz,
+                                                              jstring service) {
+    (void) env;
+    (void) thiz;
+    (void) service;
 }

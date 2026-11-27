@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2024 UnionTech Software Technology Co., Ltd.
+// SPDX-FileCopyrightText: 2024 - 2026 UnionTech Software Technology Co., Ltd.
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -159,6 +159,15 @@ void SessionHelper::initManager(std::string const &ip)
             *res_msg = res.as_json().serialize();
         }
             return true;
+        case APPLY_CONTROL_RESULT:
+        case APPLY_CONTROL_STOP:
+        case APPLY_CONTROL_CANCELED: {
+            // 206-208 are PC-initiated requests. Forward the raw JSON to the
+            // Java coordinator and acknowledge so the PC's async request ends.
+            callbackRpcResult(mask, json_value.serialize());
+            *res_msg = "{\"flag\":22}";
+        }
+            return true;
         }
 
         // unhandle message
@@ -262,4 +271,54 @@ void SessionHelper::requestStopProjection(const std::string &myNick)
     msg.fingerprint = _selfFingerPrint; // send self fingerprint
     std::string jsonMsg = msg.as_json().serialize();
     _sessionManager->sendRpcRequest(_confirmTargetAddress, APPLY_PROJECTION_STOP, jsonMsg);
+}
+
+// 手机控制 PC 申请（205）
+bool SessionHelper::requestControl(const std::string &controlId, int flag)
+{
+    if (!_sessionManager || _confirmTargetAddress.empty() || _serveIp.empty()) {
+        return false;
+    }
+
+    ControlMessage msg;
+    msg.flag = flag;
+    msg.controlId = controlId;
+    msg.nick = _deviceName;
+    msg.selfIp = _serveIp;
+    msg.tunnel = true;
+    const std::string jsonMsg = msg.as_json().serialize();
+    _sessionManager->sendRpcRequest(_confirmTargetAddress, APPLY_CONTROL, jsonMsg);
+    return true;
+}
+
+// 停止控制（207）
+void SessionHelper::stopControl(const std::string &controlId, const std::string &reason)
+{
+    if (!_sessionManager || _confirmTargetAddress.empty()) {
+        return;
+    }
+
+    ControlMessage msg;
+    msg.flag = ASK_QUIET;
+    msg.controlId = controlId;
+    msg.reason = reason;
+    const std::string jsonMsg = msg.as_json().serialize();
+    _sessionManager->sendRpcRequest(_confirmTargetAddress, APPLY_CONTROL_STOP, jsonMsg);
+}
+
+// 取消/失败（208）
+void SessionHelper::cancelControl(const std::string &controlId, int error,
+                                  const std::string &stage)
+{
+    if (!_sessionManager || _confirmTargetAddress.empty()) {
+        return;
+    }
+
+    ControlMessage msg;
+    msg.flag = ASK_QUIET;
+    msg.controlId = controlId;
+    msg.error = error;
+    msg.stage = stage;
+    const std::string jsonMsg = msg.as_json().serialize();
+    _sessionManager->sendRpcRequest(_confirmTargetAddress, APPLY_CONTROL_CANCELED, jsonMsg);
 }

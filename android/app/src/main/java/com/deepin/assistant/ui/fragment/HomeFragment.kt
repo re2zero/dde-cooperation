@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2024 UnionTech Software Technology Co., Ltd.
+// SPDX-FileCopyrightText: 2024 - 2026 UnionTech Software Technology Co., Ltd.
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -14,6 +14,9 @@ import androidx.lifecycle.ViewModelProvider
 import com.deepin.assistant.R
 import com.deepin.assistant.aop.SingleClick
 import com.deepin.assistant.app.TitleBarFragment
+import com.deepin.assistant.control.ControlSessionController
+import com.deepin.assistant.control.ControlSessionCoordinator
+import com.deepin.assistant.control.ControlState
 import com.deepin.assistant.model.SharedViewModel
 import com.deepin.assistant.ui.activity.HomeActivity
 import com.deepin.assistant.utils.Utils
@@ -37,6 +40,7 @@ class HomeFragment : TitleBarFragment<HomeActivity>() {
     private val statusImageView: ImageView? by lazy { findViewById(R.id.iv_status_icon) }
     private val startButton: AppCompatButton? by lazy { findViewById(R.id.btn_cast_start) }
     private val stopButton: AppCompatButton? by lazy { findViewById(R.id.btn_cast_stop) }
+    private val controlButton: AppCompatButton? by lazy { findViewById(R.id.btn_control_start) }
 
     override fun getLayoutId(): Int {
         return R.layout.home_fragment
@@ -45,6 +49,18 @@ class HomeFragment : TitleBarFragment<HomeActivity>() {
     override fun initView() {
         setOnClickListener(startButton)
         setOnClickListener(stopButton)
+        setOnClickListener(controlButton)
+
+        ControlSessionCoordinator.setListener(object : ControlSessionController.Listener {
+            override fun onStateChanged(state: ControlState) {
+                Log.d(TAG, "control state: $state")
+            }
+
+            override fun onError(error: Int, stage: String) {
+                Log.w(TAG, "control error: $error at $stage")
+                toast(getString(R.string.control_failed, error))
+            }
+        })
 
         activity?.let {
             viewModel = ViewModelProvider(it).get(SharedViewModel::class.java)
@@ -77,6 +93,7 @@ class HomeFragment : TitleBarFragment<HomeActivity>() {
             val cooperationMessage = getString(R.string.cooperation_activity_cooperation)
             val screenCast = getString(R.string.cooperation_activity_screencast)
             Log.d(TAG, "isScreenMirroring: $it")
+            ControlSessionCoordinator.setCasting(it)
             if (it) {
                 startButton?.text = endScreenCastingMessage
                 statusTextView?.text = screenCastingMessage
@@ -118,6 +135,11 @@ class HomeFragment : TitleBarFragment<HomeActivity>() {
             viewModel.doAction(JniCooperation.ACTION_PROJECTION_DISCONNECT)
 
             viewModel.setScreenMirroring(false)
+        } else if (view === controlButton) {
+            val deviceName = Utils.getDeviceName(requireContext()) ?: ""
+            if (!ControlSessionCoordinator.requestControl(deviceName)) {
+                toast(getString(R.string.control_request_failed))
+            }
         }
     }
 }

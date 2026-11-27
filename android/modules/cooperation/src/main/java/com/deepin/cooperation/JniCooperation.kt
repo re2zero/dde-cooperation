@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2024 UnionTech Software Technology Co., Ltd.
+// SPDX-FileCopyrightText: 2024 - 2026 UnionTech Software Technology Co., Ltd.
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -27,6 +27,14 @@ class JniCooperation {
     external fun stopProjection(niceName: String)
     external fun getStatus(): Int
 
+    // 手机控制 PC（205-208）；隧道由 B4 实现，B3 只发控制信令。
+    external fun requestControl(controlId: String, flag: Int): Boolean
+    external fun stopControl(controlId: String, reason: String)
+    external fun cancelControl(controlId: String, error: Int, stage: String)
+    // 隧道本地端口；B4 实现，B3 返回 0。
+    external fun startTunnelForward(service: String): Int
+    external fun stopTunnelForward(service: String)
+
     companion object {
         // RPC 请求的类型，两端一致，不可随意变化
         const val RPC_APPLY_LOGIN = 1000 // 连接登录请求
@@ -35,6 +43,12 @@ class JniCooperation {
         const val RPC_APPLY_PROJECTION_RESULT = 202   // 投屏申请的结果
         const val RPC_APPLY_PROJECTION_STOP = 203   // 收到停止投屏事件
         const val RPC_APPLY_PROJECTION_CANCELED = 204   // 投屏申请被取消
+
+        // 手机控制 PC
+        const val RPC_APPLY_CONTROL = 205
+        const val RPC_APPLY_CONTROL_RESULT = 206
+        const val RPC_APPLY_CONTROL_STOP = 207
+        const val RPC_APPLY_CONTROL_CANCELED = 208
 
         // android 自定义动作
         const val ACTION_PROJECTION_START = 51

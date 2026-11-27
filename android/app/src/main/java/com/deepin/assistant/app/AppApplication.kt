@@ -14,6 +14,7 @@ import com.google.gson.stream.JsonToken
 import com.hjq.bar.TitleBar
 import com.deepin.assistant.R
 import com.deepin.assistant.aop.Log
+import com.deepin.assistant.control.ControlSessionCoordinator
 import com.deepin.assistant.http.glide.GlideApp
 import com.deepin.assistant.http.model.RequestHandler
 import com.deepin.assistant.http.model.RequestServer
@@ -44,6 +45,7 @@ class AppApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         initSdk(this)
+        ControlSessionCoordinator.init(this)
     }
 
     override fun onLowMemory() {
