@@ -1,13 +1,13 @@
 project: phone-control-pc
 protocol_version: 1
-updated_at: "2026-11-27T18:22:00+08:00"
-current_baton: B3
-status: ready
+updated_at: "2026-11-27T20:36:13+08:00"
+current_baton: B4
+status: in_progress
 owner: zcode-1ab1
 integration_branch: feature/phone-control-pc
 base_branch: master
-base_commit: ee3ed052db586dda783061928f20b0c525718274
-started_at: "2026-11-27T15:04:54+08:00"
+base_commit: dc33ccb321aba523d624f67b823f5b1b26eee659
+started_at: "2026-11-27T20:36:13+08:00"
 last_commit: 56be7737
 last_good_commit: d122b6af
 
@@ -73,10 +73,11 @@ batons:
     acceptance: "模拟器验证连接/视频/输入/证书固定/重连/软键盘/1080p+1440p/30 min；真机性能与 30 min 复测留 B5/B6"
   B4:
     title: Android 隧道
-    status: ready
-    owner: null
+    status: in_progress
+    owner: zcode-1ab1
     branch: relay/b4-tunnel
     depends_on: [B1, RQ3]
+    started_at: "2026-11-27T20:36:13+08:00"
     deliverable: tunnel dialer + rdp 服务
     acceptance: 1080p/1440p/30 min/断网重连
   B5:
