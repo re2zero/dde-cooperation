@@ -207,6 +207,7 @@ Idle ──投屏──▶ Cast ──切换──▶ Switching ──RDP 连上
 
 ## 10. 实施与接力
 
+- B1 冻结规范：[relay/phone-control-pc/spec/README.md](relay/phone-control-pc/spec/README.md)
 - 接力协议：[relay/phone-control-pc/README.md](relay/phone-control-pc/README.md)
 - 当前状态：[relay/phone-control-pc/state.yaml](relay/phone-control-pc/state.yaml)
 - 交接日志：[relay/phone-control-pc/log.md](relay/phone-control-pc/log.md)
