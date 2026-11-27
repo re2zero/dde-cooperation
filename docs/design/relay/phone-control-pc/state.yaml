@@ -128,9 +128,9 @@ measurements:
   - id: RQ1
     date: "2026-11-27"
     environment: "FreeRDP 3.22.0 .deb sysroot; Xvfb 1920x1080/2560x1440; 单客户端"
-    start_stop_cycles: 100
-    start_stop_ms_per_cycle_1080p: 15.3
-    start_stop_ms_per_cycle_1440p: 23.6
+    start_stop_cycles_100: "RQ1 空载启停稳定（RSS/fd 无增长）"
+    start_stop_20_cycles_ms_1080p: 306
+    start_stop_20_cycles_ms_1440p: 472
     rss_growth_first_load_mb: 5.34
     rss_growth_after_warmup_kb: 40
     client_connected_rss_growth_mb_per_session: "5-6"
