@@ -220,3 +220,38 @@
     多设备同时连接时可能串话，B6 应改为按 session 绑定。
 - 门禁：G1/G2 不变；G3 仍 pending（真机性能 B6）。
 - 下一棒：B4 ready；B5 合入 B2/B3/B4，做 201+`ASK_QUIET` 20 次切换与真机复测。
+
+## 2026-11-28 — B5 交接（切换联调）
+
+- 分支 `feature/phone-control-pc`，代码提交 `260a0f27`；base `3665fa41`
+  （B2/B3/B4 以 `--no-ff` 合入，原棒次提交保留）。
+- 实现：
+  - PC：201 解析 `flag/selfIp` 后交给 `PhoneControlManager`；`Controlling`/
+    `ReconnectWait` 暂存最多 5 s，等 207/208 停止 shadow 后放行；`Pending`/`Starting`
+    收到 201 回 208 `CANCELED` 再放行；超时本地停止不发 207/208。
+  - `PhoneHelper`：`ASK_QUIET` 仅同设备 + 本会话已授权投屏时免确认；重复 201 幂等；
+    `canSkipCastConfirm` 纯函数覆盖 D10。
+  - Android：205 首轮 `ASK_NEEDCONFIRM`，206 接受后后续用 `ASK_QUIET`；切回顺序
+    207 → 停 RDP/隧道 → 恢复采集 → 201(12) → `CAST_RESUMING`（10 s 等 VNC 客户端）；
+    早失败不发 201 直接回 `CAST`，网络/会话断开回 `IDLE`。
+  - JNI 新增 `sendProjectionWithFlag`；2 参数包装保持首投语义。
+  - debug `ControlE2EActivity` 支持 `cycles/delay_ms` 自动 20 次循环。
+- 文档：新增 `b5-switch-timing.md`（实现落点、时序、失败回退、验证命令）。
+- 验证：
+  - PC `coop_tests` 628 项：621 通过、7 跳过、0 失败；新增 201 空闲/控制中/Starting/
+    超时/ASK_QUIET 用例。首次全量运行
+    `SessionIntegrationTest.AsyncRequestWithHandlerTimeout` 在高负载下抖动，单独复跑
+    3/3 与全量复跑均通过。
+  - Android `ControlSessionControllerTest` 24/24；20 循环用例断言 pause/resume 各 20、
+    205 flag 10→12、201 全 12、每轮 207/隧道停止各一次。
+  - 模拟器 E2E（1080p，Xvfb :98 harness）：205/206/207/201 各 20；201 flag 全 12；
+    `CYCLES_DONE 20`；205→CONTROLLING mean 770 ms（max 1319），207→CAST mean 788 ms
+    （含 750 ms 模拟 VNC 重连）；无 ANR/崩溃、无重复 controlId、无残留流。
+- 已知限制：
+  - E2E harness 没有真实投屏窗口/VNC 客户端，切回完成由 debug driver 模拟
+    `onCastClientConnected`；PC `PhoneHelper` 的免确认对话框仅纯函数单测覆盖，
+    需 B6 用真实 PC GUI 复测。
+  - 切回 10 s 超时与失败回退未做 E2E 故障注入；真机性能/延迟/H.264/30 min 仍留 B6。
+  - `MainService.hasVncClient` 统计所有 VNC 客户端，多客户端场景 B6 收口。
+- 门禁：G1/G2 不变；G3 仍 pending（真机性能 B6）。
+- 下一棒：B5 完成；B6 硬化（真实 GUI 复测、心跳、性能/打包、设置入口）。
