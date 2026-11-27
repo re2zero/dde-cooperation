@@ -39,3 +39,11 @@
 - B2/B3/B4 置 `ready`；当前棒次 B2。
 - 下一动作：B2 先做 RQ1（内嵌 shadow、证书/凭据、100 次启停、1080p 基线），
   记录 G1；随后实现 `RemoteControlServer`/`FreeRdpShadowServer` 与 205–208。
+
+## 2026-11-27 — B2 认领
+
+- 分支 `relay/b2-pc`，base `976a0d25`（B1 评审通过提交）。
+- 顺序：RQ1（内嵌 shadow/证书/凭据/100 次启停/1080p）→ `RemoteControlServer`/
+  `FreeRdpShadowServer` → 205–208 分发/状态机/UI → 测试与交接。
+- 环境限制：本机未安装 `freerdp3-dev`/shadow 运行库，且无免密 sudo；
+  RQ1 用下载的 `.deb` 解包 sysroot 编译验证，产品构建仍按系统依赖声明。

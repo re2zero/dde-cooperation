@@ -1,14 +1,14 @@
 project: phone-control-pc
 protocol_version: 1
-updated_at: "2026-11-27T12:38:31+08:00"
+updated_at: "2026-11-27T12:39:44+08:00"
 current_baton: B2
-status: ready
-owner: null
+status: in_progress
+owner: zcode-f50a
 integration_branch: feature/phone-control-pc
 base_branch: master
-base_commit: 519a46d3658c92883bf1c774008389cb734790d8
-started_at: "2026-11-27T11:52:00+08:00"
-last_commit: 91a6a6a3
+base_commit: 976a0d2540b9ed5bc85ae09f71af818d05d6f3f9
+started_at: "2026-11-27T12:39:44+08:00"
+last_commit: 976a0d25
 last_good_commit: 91a6a6a3
 
 review:
@@ -53,10 +53,11 @@ batons:
     acceptance: 评审通过（2026-11-27，re2zero）
   B2:
     title: PC 服务端
-    status: ready
-    owner: null
+    status: in_progress
+    owner: zcode-f50a
     branch: relay/b2-pc
     depends_on: [B1, RQ1]
+    started_at: "2026-11-27T12:39:44+08:00"
     deliverable: RemoteControlServer + FreeRdpShadowServer + 测试
     acceptance: token/证书/start/stop/1080p+1440p
   B3:
@@ -129,9 +130,8 @@ known_issues:
   - "中文输入/剪贴板/音频/多屏/4K/Wayland 不在本期范围"
 
 next_actions:
-  - "B2：先做 RQ1（内嵌 shadow、证书/凭据、100 次启停、1080p 基线），再实现 RemoteControlServer"
-  - "B3：FreeRDP 构建 + freeRDPCore/RdpActivity + 证书固定/输入"
-  - "B4：Android 隧道 dialer + rdp 服务"
-  - "B5 前合入集成分支；每棒交接更新 state/log"
+  - "B2：RQ1 内嵌 shadow/证书/凭据/100 次启停/1080p 基线，记录 G1"
+  - "B2：实现 RemoteControlServer/FreeRdpShadowServer + 205–208 + UI + 测试"
+  - "B3/B4：已释放，独立分支并行；B5 前合入集成分支"
 
 blockers: []
