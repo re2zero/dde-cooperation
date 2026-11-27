@@ -102,3 +102,53 @@
   zstd），JDK 17，Gradle 7.5，模拟器 android-30；无真机，30 min/输入延迟先以模拟器
   与本地 shadow 记录，真机项留给 B5/B6 复核。
 - 备注：`gradlew` 在仓库中无执行位，构建命令统一用 `bash gradlew ...`（不改文件模式）。
+
+## 2026-11-27 — B3 交接（Android 客户端 / RQ2）
+
+- 分支 `relay/b3-android`，代码提交 `56be7737`；base `ee3ed052`（B2 交接 tip）。
+- RQ2（FreeRDP 3.22.0 Android 原生库）：
+  - 脚本 `android/scripts/build-freerdp-android.sh`：NDK 27.0.11902837、API 26、
+    CMake 3.22.1、预编译 OpenSSL 1.1；`WITH_MEDIACODEC=ON`、`WITH_SERVER=OFF`、
+    静态 `freerdp3`/`freerdp-client3`/`winpr3`，NDK `llvm-strip` 后落入
+    `modules/freerdp/src/main/jniLibs/<abi>/`。
+  - 可复现：`--verify-reproducible` 在另一 build 目录完整重建，两 ABI 三个库
+    SHA-256 全部一致（arm64 `477556e7…`/`2ba12334…`/`665286f1…`，
+    armv7 `4e40c44d…`/`8a620a3f…`/`da627447…`）。修正点：winpr 会把
+    `CMAKE_INSTALL_PREFIX` 编进配置路径，改为固定 `/usr/local` 并用
+    `cmake --install --prefix` 重定向。
+  - APK 增量：arm64 debug 原生库 4.03 MiB，双 ABI 约 6.9 MiB（限值 15 MB）。
+- 实现：
+  - `:modules:freerdp`：aFreeRDP 的 Java/C 核心 + 3.22.0 头文件/预编译库，
+    JNI 由 Gradle CMake 构建（`libfreerdp-android.so`）；`SessionView` 补
+    `BaseInputConnection`（IME 文本/回车/退格）与 `KeyProcessingListener`。
+  - `RdpActivity`：ManualBookmark（TLS、RemoteFX、GFX/H.264 关闭）、证书固定
+    （`CertificatePinning`，支持 `sha256:` 与 PEM）、3×500 ms 重连、全屏沉浸、
+    连接结束清空密码。
+  - `ControlSessionCoordinator`：纯状态机（注入 JNI/采集/启动器/调度/时钟），
+    205/206/207/208、错误码 0–15、60/5/10 s 定时器、凭据 TTL 校验、
+    同步失败不发 208；JNI 侧新增 205 发送、207/208（flag 12）与 206–208 上抛。
+  - 采集：`MediaProjectionService.pauseCapture/resumeCapture` 复用 token，
+    仅在确有 VirtualDisplay/ImageReader 时置暂停，恢复失败回退。
+- 测试：
+  - `:app:assembleDebug` 通过；`ControlSessionControllerTest` 17/17。
+  - 模拟器（android-30 x86_64，1080p/1440p）对 B2 本地 shadow：TLS 连接、
+    画面、触摸/滚轮/硬件键/软键盘文本、证书固定正反例、重连均通过。
+  - 1080p 30 min soak：30 次采样 PID 不变、无 ANR/崩溃，
+    VmRSS 248048–261016 KB（mean 255716），GC 后回落。
+- 实测纠偏（关键缺陷）：
+  - `WITH_CHANNELS=OFF` 时 FreeRDP 3.x 因 NetworkAutoDetect/DeviceRedirection
+    默认开启，dlopen `librdpdr-client.so` 失败；必须 `WITH_CHANNELS=ON`（rdpdr 静态链接）。
+  - FreeRDP 会把已信任证书写入 `known_hosts` 并跳过回调，导致指纹固定被绕过；
+    每次连接前清空 `${HOME}/rdp-certs/server` 并设置 `ConfigPath`。
+  - 手指点击 `buttonState=0` 需按左键；鼠标事件缺 `PTR_FLAGS_MOVE` 时 shadow 不移动光标。
+  - 重连次数判断 `in 1 until MAX` 漏掉第 0 次；软键盘需 `requestFocus()` 后再
+    `showSoftInput`，且 `OnVerifiyCertificateEx`（原拼写）与静态
+    `OnVerifyCertificateEx` 需分别实现。
+- 已知限制：
+  - 模拟器无法给输入延迟/真机帧率；H.264/MediaCodec 运行路径未触发（shadow 用
+    RemoteFX），真机性能与 30 min 复测留 B5/B6，G3 仍 pending。
+  - 隧道属 B4：debug 回退 33900 直连，release 返回 `TUNNEL_UNAVAILABLE`。
+  - 控制按钮未按投屏状态禁用；中文 IME、剪贴板/音频/多屏/4K/Wayland 不在本期。
+- 门禁：G1=decided_in_process；G2=decided_tunnel；G4=go；G3 pending。
+- 下一棒：B3 完成；B4（隧道）ready，B5 依赖 B2/B3/B4 合入后做 201+`ASK_QUIET`
+  切换联调（20 次）与真机 30 min/延迟复测，B6 收口性能/打包。

@@ -1,14 +1,14 @@
 project: phone-control-pc
 protocol_version: 1
-updated_at: "2026-11-27T15:05:00+08:00"
+updated_at: "2026-11-27T18:22:00+08:00"
 current_baton: B3
-status: in_progress
+status: ready
 owner: zcode-1ab1
 integration_branch: feature/phone-control-pc
 base_branch: master
 base_commit: ee3ed052db586dda783061928f20b0c525718274
 started_at: "2026-11-27T15:04:54+08:00"
-last_commit: ee3ed052
+last_commit: 56be7737
 last_good_commit: d122b6af
 
 review:
@@ -63,13 +63,14 @@ batons:
     acceptance: "token/证书/TTL/start/stop/1080p+1440p（2026-11-27，623 项 coop 测试）"
   B3:
     title: Android 客户端
-    status: in_progress
+    status: ready
     owner: zcode-1ab1
     branch: relay/b3-android
     depends_on: [B1, RQ2]
     started_at: "2026-11-27T15:04:54+08:00"
-    deliverable: freeRDPCore 模块 + RdpActivity + 构建脚本
-    acceptance: 连接/输入/证书/30 min
+    last_commit: 56be7737
+    deliverable: ":modules:freerdp（aFreeRDP 核心 + 3.22.0 原生库）+ RdpActivity + RQ2 构建脚本"
+    acceptance: "模拟器验证连接/视频/输入/证书固定/重连/软键盘/1080p+1440p/30 min；真机性能与 30 min 复测留 B5/B6"
   B4:
     title: Android 隧道
     status: ready
@@ -123,7 +124,10 @@ tests:
     - "DISPLAY=:98 QT_QPA_PLATFORM=xcb COO_TEST_FREERDP=1 COO_TEST_FREERDP_CLIENT=$HOME/tmp/dde-cooperation/rq1/sysroot/usr/bin/xfreerdp3 ./tests/coop/coop_tests --gtest_filter='FreeRdpShadowServerTest.*:PhoneControlManagerTest.AcceptPathPublishesComplete206'"
     - "DISPLAY=:93 QT_QPA_PLATFORM=xcb COO_TEST_FREERDP=1 ./tests/coop/coop_tests --gtest_filter='FreeRdpShadowServerTest.StartAcceptsQhdConfiguration:PhoneControlManagerTest.AcceptPathPublishesComplete206'"
     - "无 FreeRDP 构建：cmake -DCMAKE_DISABLE_FIND_PACKAGE_FreeRDP-Shadow=ON ...；29 passed / 1 skipped"
-  results: "coop_tests 623 项：616 通过，7 跳过（FreeRDP 后端/Xvfb 专用）；Xvfb :98 后端 7/7；:93 1440p 2/2；无 FreeRDP 构建 29/1；cooperation-core 构建通过"
+    - "ANDROID_HOME=$HOME/android-sdk bash android/scripts/build-freerdp-android.sh --clean --verify-reproducible --vendor"
+    - "ANDROID_HOME=$HOME/android-sdk bash android/gradlew -p android :app:assembleDebug :app:testDebugUnitTest -x lint"
+    - "adb -s emulator-5556 shell am start -n com.deepin.assistant.debug/com.deepin.assistant.ui.activity.RdpActivity --es rdp_host 10.0.2.2 --ei rdp_port 33900 ..."
+  results: "PC：coop_tests 623 项 616 通过/7 跳过；Xvfb :98 7/7；:93 1440p 2/2。Android：:app:assembleDebug 通过；ControlSessionControllerTest 17/17；FreeRDP 双 ABI 干净重建字节一致；模拟器 1080p/1440p 连接/视频/输入/证书/重连/软键盘通过；1080p 30 min soak 30 次采样无重启/ANR（VmRSS 248–261 MB）"
 
 measurements:
   - id: RQ1
@@ -148,23 +152,50 @@ measurements:
     cert_fingerprint: "sha256:<64 lowercase hex> 已校验"
     port_range: "33900-33999"
     note: "FreeRDP shadow 在 Xvfb 下 XDamage=0/XShm=0，16 fps 轮询；真机性能见 RQ4/G3"
+  - id: RQ2
+    date: "2026-11-27"
+    environment: "FreeRDP 3.22.0；NDK 27.0.11902837；CMake 3.22.1；OpenSSL 1.1 预编译；arm64-v8a/armeabi-v7a；WITH_MEDIACODEC=1 + 静态 rdpdr；Android 30 x86_64 模拟器（KVM）"
+    reproducible_build: "两个 ABI 干净重建的 libfreerdp3/libfreerdp-client3/libwinpr3 SHA-256 全部一致"
+    libs_arm64_sha256:
+      libfreerdp3.so: "477556e712c6cafa18a0897ca2632f7021299b044ede70002de10e009111fa51"
+      libfreerdp-client3.so: "2ba12334f3e5250a0218f5740973053cd69a400b1da79cd2deb0132f3ebf06ba"
+      libwinpr3.so: "665286f198e729b560a3eb7b64e6c84811d69f5bd48e176c68ed579c5ce9cac4"
+    libs_armeabi_v7a_sha256:
+      libfreerdp3.so: "4e40c44db631c8cce7c3bbebd38344dfee7472d1548ac97a054c0236afb70b27"
+      libfreerdp-client3.so: "8a620a3feba09a5f7505e5ca60a0f781a3eee442ffa843f064813199c4741858"
+      libwinpr3.so: "da6274473a9707910900d1fa166bc33c86d3c55ac1e6b7e6cdc9efbe80a3c185"
+    apk_delta: "arm64 debug 原生库 4.03 MiB；双 ABI 约 6.9 MiB（限值 15 MB）"
+    unit_tests: "ControlSessionControllerTest 17/17"
+    connect_1080p_ms: 990
+    connect_1440p_ms: 990
+    cert_pinning: "错误指纹 4 次尝试全部 TLS_FAILED(8)，shadow 无连接；正确指纹连通"
+    reconnect_ms: 1070
+    input: "tap → Xvfb 指针移动 + 左键；硬件键与软键盘 IME 文本均到 X"
+    soak_1080p_30min: "30 次采样，PID 不变，无 ANR/崩溃；VmRSS 248048–261016 KB（mean 255716 KB），GC 后回落"
+    input_latency: "模拟器无法测量；真机 B5/B6"
+    note: "x86_64 模拟器仅作功能验证；arm 真机性能与 30 min 复测留 B5/B6"
 
 known_issues:
   - "G1 采用进程内嵌；每客户端会话 RSS 增长约 5-6 MB，若 B6 不可接受则切 helper 进程，接口不变"
   - "shadow_server_stop 会等待已连接客户端退出；PC 断开时先 broadcast quit，最坏停止时间需 B6 真机复核，helper 可兜底"
   - "enable_phone_control 配置键已实现，但设置界面入口未加；B5/B6 补 UI"
-  - "Android 现有 stopScreenCapture 会释放 MediaProjection；B3 必须新增 pause/resume，不能复用"
   - "205 的 JSON 损坏时会话层回空响应，手机无法与旧 PC 区分，只能判 UNSUPPORTED"
   - "selfIp 校验依赖 APPLY_SCAN_CONNECT/APPLY_SHARE 记录的 confirmTargetAddress；NAT/地址不一致会 206 PROTOCOL_ERROR"
   - "FreeRDP shadow 端口先探测后绑定；竞争窗口失败返回 CONTROL_INTERNAL，B6 可补逐端口重试"
   - "FreeRDP-Shadow_FOUND 含连字符，CMake 用 if(TARGET freerdp-shadow)；Debian 包还需 FreeRDP_INCLUDE_DIR/WinPR_INCLUDE_DIR"
   - "201 ASK_QUIET 免确认切换由 B5 实现；B2 只提供 setCasting/grantedInSession 状态"
-  - "中文输入/剪贴板/音频/多屏/4K/Wayland 不在本期范围"
+  - "FreeRDP 3.x 默认 NetworkAutoDetect=true 会强制 DeviceRedirection，WITH_CHANNELS=OFF 时 dlopen librdpdr-client.so 失败；构建必须 WITH_CHANNELS=ON（rdpdr 静态链接）"
+  - "证书固定必须每次连接清空 FreeRDP known_hosts（android_reset_certificate_store），否则已信任证书会绕过 OnVerifyCertificateEx 回调"
+  - "aFreeRDP 触摸映射：手指 buttonState=0 需按左键；鼠标事件必须带 PTR_FLAGS_MOVE，否则 shadow 不移动光标（已修）"
+  - "Tunnel B4 未实现：debug 回退 33900 直连，release 返回 TUNNEL_UNAVAILABLE"
+  - "MediaCodec 运行路径未触发（B2 shadow 用 RemoteFX、H.264 关闭）；B5/B6 真机验 H.264"
+  - "软键盘仅验证英文 IME 提交；中文输入/剪贴板/音频/多屏/4K/Wayland 不在本期范围"
+  - "模拟器无真机 30 min/输入延迟数据；G3 性能门禁仍 pending"
 
 next_actions:
-  - "B3：RQ2 构建 aFreeRDP/freeRDPCore，接 RdpActivity、证书固定、输入与 MediaProjection pause/resume"
   - "B4：RQ3 移植 tunnel dialer，注册/打开 rdp 服务，验证 1080p/1440p/断网重连"
-  - "B5：合入 B2/B3/B4，实现 201+ASK_QUIET 切回投屏与 20 次切换"
-  - "B6：真机 1080p/1440p 性能、RSS/停止时间、打包依赖与设置入口"
+  - "B5：合入 B2/B3/B4，实现 201+ASK_QUIET 切回投屏与 20 次切换；真机复测 30 min/延迟"
+  - "B6：真机 1080p/1440p 性能、H.264/MediaCodec、RSS/停止时间、打包依赖与设置入口"
+  - "B3 遗留（转 B5/B6）：控制按钮按投屏状态禁用；软键盘中文；真机证书固定与重连复测"
 
 blockers: []
