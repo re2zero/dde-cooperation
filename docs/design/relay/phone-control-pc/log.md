@@ -152,3 +152,71 @@
 - 门禁：G1=decided_in_process；G2=decided_tunnel；G4=go；G3 pending。
 - 下一棒：B3 完成；B4（隧道）ready，B5 依赖 B2/B3/B4 合入后做 201+`ASK_QUIET`
   切换联调（20 次）与真机 30 min/延迟复测，B6 收口性能/打包。
+
+## 2026-11-27 — B4 交接（Android 隧道）
+
+- 分支 `relay/b4-tunnel`，代码提交 `a94d25fb`；base `dc33ccb3`（B3 交接 tip）。
+- 实现：
+  - 新增非 Qt `TunnelManager`（`android/modules/cooperation/src/main/cpp/manager/tunnelmanager.{h,cpp}`），
+    与 PC 共用 `src/lib/common/session/tunnelproto.h`：OPEN/OPEN_ACK JSON，DATA/ACK/CLOSE
+    大端二进制；16 KiB 分片、256 KiB 窗口、低水位 64 KiB、待写上限 1 MiB、OPEN 5 s 超时；
+    只允许 `rdp`，服务名白名单、32 hex token、随机非零 stream id、单 peer。
+  - `SessionWorker`/`SessionManager` 增加 `sendTunnelMessage`、`onTunnelMessage`：隧道帧在
+    JSON 解析前分流，超过 64 KiB 丢弃；发送优先匹配目标会话，NAT 下回退到已连接 client。
+  - `SessionHelper` 创建并接线 TunnelManager；RPC_DISCONNECTED/RPC_ERROR 立即清空所有流。
+  - JNI 落实 `startTunnelForward`/`stopTunnelForward`；新增 `setCacheDir` 把应用 cacheDir
+    传给 SecureConfig（修复 `/data/local/tmp` 不可写导致 SSL context 崩溃）。
+  - Coordinator：206 后启动本地转发，失败回 208 `TUNNEL_UNAVAILABLE`；切回、丢会话、
+    失败路径都停止转发；注册 `ConnectivityManager` 默认网络回调，断网立即结束控制；
+    移除 debug 33900 直连回退；修复匿名 listener 自递归 StackOverflow。
+  - 206 `expiresAt` 按协议毫秒校验（B3 默认时钟按秒，已修）。
+  - debug-only `ControlE2EActivity` 作为可复现驱动（登录→205→控制→RDP），不进入 release。
+- 验证（android-30 x86_64 模拟器，KVM；PC Xvfb :98 1920x1080、:93 2560x1440；
+  B2 组件 harness：SessionManager + TunnelManager + FreeRdpShadowServer）：
+  - 1080p：205→206 302 ms，本地监听 `127.0.0.1:45553`，RDP 桌面 1920x1080，
+    CONTROLLING；harness `CLIENT_CONNECTED`；点击使 Xvfb 指针移动。
+  - 1440p：206 302 ms，`RDP desktop 2560x1440`，CONTROLLING；点击与重连后输入正常。
+  - 断线重连：harness 主动 CLOSE 隧道流，手机侧 0.86 s 重建流并 `RDP connected`
+    （PC 侧 TEST_DROP→新 `CLIENT_CONNECTED` 0.91 s），远小于 5 s，状态保持 CONTROLLING。
+  - 切回：Back to cast → PC 收到 207、`TUNNEL_CLOSED`、手机停转发、监听端口关闭、状态 IDLE。
+  - 断网（`cmd connectivity airplane-mode enable`，框架级断网）：手机约 0.1 s 内
+    IDLE、停转发、关监听、结束 RDP；恢复网络后 PC shadow 约 39 s 才释放旧客户端，
+    期间重新 205 会被 `connection limit [1] reached` 拒绝，释放后重新控制成功
+    （2560x1440）。手机侧 T-07 达标，PC 侧释放时延留 B6。
+  - 1080p 30 min：30 次采样，PID 不变，无 ANR/崩溃；app PSS 138367–140429 KB
+    （mean 139580），launcher RSS 118112→129740 KB（+11.4 MB，约 0.39 MB/min）。
+    隧道字节：96,552 个视频 DATA（972.4 MB）、40,410 个输入 DATA（2.39 MB）、
+    136,949 个 ACK；隧道层额外 0.169%，含会话 FBE 信封 0.955%（<1%）。
+  - 1440p 30 min：30 次采样，PID 不变，无 ANR/崩溃；app PSS 189431–204220 KB
+    （mean 190564；首采样含启动，稳态 189–191 MB），launcher RSS 163664→172612 KB
+    （+8.7 MB，311.1 KB/min）。
+  - 协议级 host 测试（临时 harness，未入库：`tunnelmanager.cpp` + android/log.h stub
+    + 模拟 PC peer）：白名单拒绝非 `rdp`；未知服务的 OPEN 回 `ok=false`；10 MB 随机数据
+    双向回环 **逐字节一致**、全部字节均收到 ACK；stop 后本地监听关闭；无 OPEN_ACK 时
+    本地流 5005 ms 后关闭（OPEN 5 s 超时）。T-02/T-03/T-04/T-06 通过；
+    ASan/UBSan（含 leak 检查）无错误。
+  - Android 单测 20/20；debug x86_64 APK 构建通过。
+- 实测纠偏：
+  - `expiresAt` 单位：协议为 Unix epoch 毫秒；B3 的默认时钟按秒，真实 206 会被判过期。
+  - picojson `PICOJSON_USE_INT64` 必须在同一 `.so` 的所有 TU 一致，否则 1101 的
+    `stream` 字段被按 double 解析而失败；`tunnelmanager.cpp` 显式定义。
+  - SecureConfig 默认 `/data/local/tmp`（771，shell:shell）不可写，SSL context 抛异常；
+    改为应用 cacheDir（JNI `setCacheDir`）。
+  - Coordinator 匿名 listener 中 `listener?.onStateChanged` 解析到自身，触发 StackOverflow；
+    字段重命名为 `externalListener`。
+  - CMake 源文件 GLOB 不追踪新增文件；干净构建无影响，本地增量构建需重新 configure。
+- 已知限制：
+  - 完整断网：手机通过 `ConnectivityManager.onLost` 立即清理，但 PC 侧没有会话/tunnel
+    心跳，shadow 依赖 FreeRDP 传输超时（实测约 39 s）才释放旧客户端；期间重新 205 会
+    因 `connection limit [1]` 失败。会话层也不自动重连（`SessionWorker` 对已知 host 的
+    RPC_DISCONNECTED 返回 false），需用户重新发起 205。B5/B6 决定是否加 PC 侧心跳/主动停止。
+  - 30 min 内 PC launcher RSS 缓慢上升（1080p +11.4 MB，1440p +8.7 MB，约 0.3–0.4 MB/min），
+    手机 app PSS 平稳；疑 FreeRDP/Qt 堆，B6 复核。
+  - T-03 已由 host 10 MB 双向随机流逐字节验证；T-02/T-06 由同一 host 测试覆盖；
+    T-05（对端不匹配）由 PC B2 测试覆盖；T-07 手机侧 <1 s 清理达标，PC 侧释放/重连
+    时延见上。host 协议测试尚未入库，B6 建议并入 CI（Gradle 之外的 native test target）。
+  - 隧道单 peer、单 `rdp` 服务；T-08 并发服务（控制+文件传输）留 B5。
+  - `sendTunnelMessage` 在目标 IP 不匹配时回退到唯一已连接 client（兼容模拟器 NAT）；
+    多设备同时连接时可能串话，B6 应改为按 session 绑定。
+- 门禁：G1/G2 不变；G3 仍 pending（真机性能 B6）。
+- 下一棒：B4 ready；B5 合入 B2/B3/B4，做 201+`ASK_QUIET` 20 次切换与真机复测。

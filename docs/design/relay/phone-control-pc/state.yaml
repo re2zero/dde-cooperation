@@ -1,15 +1,15 @@
 project: phone-control-pc
 protocol_version: 1
-updated_at: "2026-11-27T20:36:13+08:00"
-current_baton: B4
-status: in_progress
-owner: zcode-1ab1
+updated_at: "2026-11-27T22:36:35+08:00"
+current_baton: B5
+status: ready
+owner: null
 integration_branch: feature/phone-control-pc
 base_branch: master
-base_commit: dc33ccb321aba523d624f67b823f5b1b26eee659
-started_at: "2026-11-27T20:36:13+08:00"
-last_commit: 56be7737
-last_good_commit: d122b6af
+base_commit: a94d25fb3c4c8da8a2365397ad44d7155b13004a
+started_at: null
+last_commit: a94d25fb
+last_good_commit: a94d25fb
 
 review:
   spec_version: 1
@@ -63,7 +63,7 @@ batons:
     acceptance: "token/证书/TTL/start/stop/1080p+1440p（2026-11-27，623 项 coop 测试）"
   B3:
     title: Android 客户端
-    status: ready
+    status: done
     owner: zcode-1ab1
     branch: relay/b3-android
     depends_on: [B1, RQ2]
@@ -73,16 +73,17 @@ batons:
     acceptance: "模拟器验证连接/视频/输入/证书固定/重连/软键盘/1080p+1440p/30 min；真机性能与 30 min 复测留 B5/B6"
   B4:
     title: Android 隧道
-    status: in_progress
+    status: ready
     owner: zcode-1ab1
     branch: relay/b4-tunnel
     depends_on: [B1, RQ3]
     started_at: "2026-11-27T20:36:13+08:00"
+    last_commit: a94d25fb
     deliverable: tunnel dialer + rdp 服务
-    acceptance: 1080p/1440p/30 min/断网重连
+    acceptance: "1080p/1440p 隧道端到端；流断开 0.86 s 重连；1080p/1440p 各 30 min；断网 <1 s 清理；切回 207"
   B5:
     title: 切换联调
-    status: pending
+    status: ready
     owner: null
     branch: feature/phone-control-pc
     depends_on: [B2, B3, B4, RQ5]
@@ -128,7 +129,10 @@ tests:
     - "ANDROID_HOME=$HOME/android-sdk bash android/scripts/build-freerdp-android.sh --clean --verify-reproducible --vendor"
     - "ANDROID_HOME=$HOME/android-sdk bash android/gradlew -p android :app:assembleDebug :app:testDebugUnitTest -x lint"
     - "adb -s emulator-5556 shell am start -n com.deepin.assistant.debug/com.deepin.assistant.ui.activity.RdpActivity --es rdp_host 10.0.2.2 --ei rdp_port 33900 ..."
-  results: "PC：coop_tests 623 项 616 通过/7 跳过；Xvfb :98 7/7；:93 1440p 2/2。Android：:app:assembleDebug 通过；ControlSessionControllerTest 17/17；FreeRDP 双 ABI 干净重建字节一致；模拟器 1080p/1440p 连接/视频/输入/证书/重连/软键盘通过；1080p 30 min soak 30 次采样无重启/ANR（VmRSS 248–261 MB）"
+    - "cd $HOME/tmp/dde-cooperation/rq2/shadow_launcher && DISPLAY=:98 QT_QPA_PLATFORM=xcb LD_LIBRARY_PATH=$HOME/tmp/dde-cooperation/rq1/sysroot/usr/lib/x86_64-linux-gnu ./launcher 1920 1080 30"
+    - "adb -s emulator-5556 shell am start -n com.deepin.assistant.debug/com.deepin.assistant.debug.ControlE2EActivity --es pc_ip 10.0.2.2 --ei pc_port 51598 --es pin 515616 --es self_ip 127.0.0.1"
+    - "模拟断网：adb -s emulator-5556 shell cmd connectivity airplane-mode enable|disable"
+  results: "PC：coop_tests 623 项 616 通过/7 跳过；Xvfb :98 7/7；:93 1440p 2/2。Android：:app:assembleDebug 通过；ControlSessionControllerTest 20/20；FreeRDP 双 ABI 干净重建字节一致；模拟器 1080p/1440p 连接/视频/输入/证书/重连/软键盘通过；1080p 30 min soak 30 次采样无重启/ANR（VmRSS 248–261 MB）。B4：隧道 1080p/1440p 端到端、流断开 0.86 s 重连、切回 207、断网 <1 s 清理；host 协议测试 10 MB 双向随机流逐字节一致/OPEN 超时 5005 ms/未知服务拒绝/监听关闭；1080p 与 1440p 各 30 min soak 无 ANR/崩溃"
 
 measurements:
   - id: RQ1
@@ -175,6 +179,21 @@ measurements:
     soak_1080p_30min: "30 次采样，PID 不变，无 ANR/崩溃；VmRSS 248048–261016 KB（mean 255716 KB），GC 后回落"
     input_latency: "模拟器无法测量；真机 B5/B6"
     note: "x86_64 模拟器仅作功能验证；arm 真机性能与 30 min 复测留 B5/B6"
+  - id: RQ3
+    date: "2026-11-27"
+    environment: "android-30 x86_64 模拟器（KVM）；Xvfb :98 1920x1080 / :93 2560x1440；B2 harness（SessionManager + TunnelManager + FreeRdpShadowServer，RemoteFX 30 fps）；模拟器 NAT"
+    connect_205_206_ms: 302
+    connect_206_rdp_desktop_ms: 780
+    tunnel_listen: "127.0.0.1:<ephemeral>，仅回环；1080p 会话 45553，1440p 会话 44177"
+    protocol_tests: "10 MB 双向随机流逐字节一致；全部字节 ACK；OPEN 超时 5005 ms；未知服务/非 rdp 拒绝；stop 后监听关闭；ASan/UBSan/leak 干净"
+    reconnect_stream_ms: 862
+    reconnect_pc_side_ms: 909
+    network_loss: "airplane-mode 框架级断网：手机 <1 s 内 IDLE/停转发/关监听；PC shadow 约 39 s 释放旧客户端，期间重新 205 被 connection limit[1] 拒绝，释放后重新控制成功"
+    switch_back: "Back to cast → 207 → TUNNEL_CLOSED → 监听关闭 → IDLE"
+    soak_1080p_30min: "30 次采样；app PSS 138367–140429 KB（mean 139580），launcher RSS 118112→129740 KB（+11.4 MB，401.7 KB/min）；PID 6317 不变；无 ANR/崩溃"
+    soak_1440p_30min: "30 次采样；app PSS 189431–204220 KB（mean 190564，稳态 189–191 MB），launcher RSS 163664→172612 KB（+8.7 MB，311.1 KB/min）；PID 7360 不变；无 ANR/崩溃"
+    framing_overhead: "1080p 30 min：96,552 个视频 DATA（972.4 MB）、40,410 个输入 DATA（2.39 MB）、136,949 ACK；隧道层额外 0.169%，含 28 B FBE 信封 0.955%"
+    note: "模拟器软件解码；PC/真机性能与 RSS 增长留 B6"
 
 known_issues:
   - "G1 采用进程内嵌；每客户端会话 RSS 增长约 5-6 MB，若 B6 不可接受则切 helper 进程，接口不变"
@@ -188,15 +207,21 @@ known_issues:
   - "FreeRDP 3.x 默认 NetworkAutoDetect=true 会强制 DeviceRedirection，WITH_CHANNELS=OFF 时 dlopen librdpdr-client.so 失败；构建必须 WITH_CHANNELS=ON（rdpdr 静态链接）"
   - "证书固定必须每次连接清空 FreeRDP known_hosts（android_reset_certificate_store），否则已信任证书会绕过 OnVerifyCertificateEx 回调"
   - "aFreeRDP 触摸映射：手指 buttonState=0 需按左键；鼠标事件必须带 PTR_FLAGS_MOVE，否则 shadow 不移动光标（已修）"
-  - "Tunnel B4 未实现：debug 回退 33900 直连，release 返回 TUNNEL_UNAVAILABLE"
+  - "完整断网：手机 ConnectivityManager.onLost 立即清理，但 PC 无会话/tunnel 心跳，shadow 依赖 FreeRDP 传输超时（实测约 39 s）释放旧客户端；期间重新 205 会 connection limit[1] 失败；会话层不自动重连，恢复后需重新发起 205（B5/B6）"
+  - "B4 30 min 内 PC launcher RSS 缓慢上升（1080p +11.4 MB，1440p +8.7 MB，约 0.3–0.4 MB/min），手机 app PSS 平稳；疑 FreeRDP/Qt 堆，B6 复核"
+  - "隧道 host 协议测试为临时 harness，未入库；B6 建议加 native test target 并入 CI"
+  - "picojson PICOJSON_USE_INT64 必须在 libcooperation.so 所有 TU 一致，否则 1101 的 stream 字段解析失败"
+  - "sendTunnelMessage 在目标 IP 不匹配时回退到唯一已连接 client（模拟器 NAT）；多设备同时连接可能串话，B6 应改为按 session 绑定"
+  - "TunnelManager::startLocalForward 在调用线程同步等待最多 2 s（通常 <10 ms），B6 可改异步"
+  - "SecureConfig 证书目录依赖 JNI setCacheDir；未设置时回退 TMPDIR//data/local/tmp，仅调试可用"
   - "MediaCodec 运行路径未触发（B2 shadow 用 RemoteFX、H.264 关闭）；B5/B6 真机验 H.264"
   - "软键盘仅验证英文 IME 提交；中文输入/剪贴板/音频/多屏/4K/Wayland 不在本期范围"
   - "模拟器无真机 30 min/输入延迟数据；G3 性能门禁仍 pending"
 
 next_actions:
-  - "B4：RQ3 移植 tunnel dialer，注册/打开 rdp 服务，验证 1080p/1440p/断网重连"
-  - "B5：合入 B2/B3/B4，实现 201+ASK_QUIET 切回投屏与 20 次切换；真机复测 30 min/延迟"
-  - "B6：真机 1080p/1440p 性能、H.264/MediaCodec、RSS/停止时间、打包依赖与设置入口"
+  - "B5：合入 B2/B3/B4，实现 201+ASK_QUIET 切回投屏与 20 次切换；真机复测 30 min/延迟；断网恢复走重新 205"
+  - "B5/B6：PC 侧补会话/tunnel 心跳或断网主动 stop，缩短 shadow 旧客户端 39 s 释放窗口"
+  - "B6：真机 1080p/1440p 性能、H.264/MediaCodec、RSS/停止时间、打包依赖与设置入口；隧道 native 测试入 CI"
   - "B3 遗留（转 B5/B6）：控制按钮按投屏状态禁用；软键盘中文；真机证书固定与重连复测"
 
 blockers: []
