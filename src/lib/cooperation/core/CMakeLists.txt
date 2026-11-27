@@ -49,6 +49,7 @@ FILE(GLOB PLUGIN_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/net/helper/sharehelper*"
     "${CMAKE_CURRENT_SOURCE_DIR}/net/helper/transferhelper*"
     "${CMAKE_CURRENT_SOURCE_DIR}/net/helper/dialogs/*"
+    "${CMAKE_CURRENT_SOURCE_DIR}/net/control/*"
     "${CMAKE_CURRENT_SOURCE_DIR}/*.json"
     )
 
@@ -176,6 +177,39 @@ target_link_libraries(${PROJECT_NAME}
     PUBLIC
     ${LINKLIBS}
 )
+
+# Optional RDP shadow backend. Without it, 205 is rejected as UNSUPPORTED and
+# the rest of the cooperation feature set is unchanged.
+find_package(FreeRDP-Shadow QUIET)
+if(NOT TARGET freerdp-shadow)
+    find_package(FreeRDP-Shadow3 QUIET)
+endif()
+find_package(FreeRDP QUIET)
+find_package(WinPR QUIET)
+if(TARGET freerdp-shadow AND TARGET freerdp-shadow-subsystem)
+    message(STATUS "Phone control: FreeRDP shadow backend enabled")
+    target_compile_definitions(${PROJECT_NAME} PRIVATE ENABLE_PHONE_CONTROL=1)
+    target_link_libraries(${PROJECT_NAME} PRIVATE
+        freerdp-shadow
+        freerdp-shadow-subsystem
+    )
+    if(TARGET freerdp)
+        target_link_libraries(${PROJECT_NAME} PRIVATE freerdp)
+    endif()
+    if(TARGET winpr)
+        target_link_libraries(${PROJECT_NAME} PRIVATE winpr)
+    endif()
+    # Debian's shadow package exports /usr/include while the headers live in
+    # freerdp3/ and winpr3/; use the top-level package hints when available.
+    if(FreeRDP_INCLUDE_DIR)
+        target_include_directories(${PROJECT_NAME} PRIVATE ${FreeRDP_INCLUDE_DIR})
+    endif()
+    if(WinPR_INCLUDE_DIR)
+        target_include_directories(${PROJECT_NAME} PRIVATE ${WinPR_INCLUDE_DIR})
+    endif()
+else()
+    message(STATUS "Phone control: FreeRDP shadow backend not found, control disabled")
+endif()
 
 # 平台相关的库，添加到这里
 if (CMAKE_SYSTEM MATCHES "Linux")

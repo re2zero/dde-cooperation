@@ -1,4 +1,4 @@
-﻿// SPDX-FileCopyrightText: 2024 UnionTech Software Technology Co., Ltd.
+﻿// SPDX-FileCopyrightText: 2024 - 2026 UnionTech Software Technology Co., Ltd.
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -47,6 +47,15 @@ typedef enum apply_flag_t {
     REPLY_ACCEPT = 30,
     REPLY_REJECT = 32,
 } ApplyFlag;
+
+// Phone-control-PC control messages (205-208), mirroring
+// src/lib/cooperation/core/net/control/controlprotocol.h on the PC side.
+enum ControlMask {
+    APPLY_CONTROL = 205,
+    APPLY_CONTROL_RESULT = 206,
+    APPLY_CONTROL_STOP = 207,
+    APPLY_CONTROL_CANCELED = 208,
+};
 
 
 enum CallbackMask {
@@ -184,6 +193,45 @@ struct ApplyMessage {
         obj["selfIp"] = picojson::value(host);
         obj["selfPort"] = picojson::value(port);
         obj["fingerprint"] = picojson::value(fingerprint);
+        return picojson::value(obj);
+    }
+};
+
+struct ControlMessage {
+    int64_t version {1};
+    int64_t flag {0};
+    std::string controlId;
+    std::string nick;
+    std::string selfIp;
+    int64_t selfPort {0};
+    std::string fingerprint;
+    bool tunnel {true};
+
+    // 206 rejected / 208
+    int64_t error {0};
+
+    // 207 / 208
+    std::string reason;
+    std::string stage;
+
+    picojson::value as_json() const {
+        picojson::object obj;
+        obj["v"] = picojson::value(version);
+        obj["flag"] = picojson::value(flag);
+        obj["controlId"] = picojson::value(controlId);
+        if (!nick.empty())
+            obj["nick"] = picojson::value(nick);
+        if (!selfIp.empty())
+            obj["selfIp"] = picojson::value(selfIp);
+        obj["selfPort"] = picojson::value(selfPort);
+        if (!fingerprint.empty())
+            obj["fingerprint"] = picojson::value(fingerprint);
+        obj["tunnel"] = picojson::value(tunnel);
+        obj["error"] = picojson::value(error);
+        if (!reason.empty())
+            obj["reason"] = picojson::value(reason);
+        if (!stage.empty())
+            obj["stage"] = picojson::value(stage);
         return picojson::value(obj);
     }
 };

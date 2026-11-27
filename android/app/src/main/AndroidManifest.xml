@@ -127,6 +127,16 @@
             android:excludeFromRecents="true"
             />
 
+        <!-- 手机控制 PC：RDP 会话界面 -->
+        <activity
+            android:name=".ui.activity.RdpActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:theme="@style/FullScreenTheme"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|keyboard|keyboardHidden|screenSize|smallestScreenSize|density|screenLayout|navigation"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- 闪屏页 -->
         <activity
             android:name=".ui.activity.SplashActivity"

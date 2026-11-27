@@ -300,4 +300,11 @@
     <string name="camera_launch_fail">无法启动相机</string>
     <string name="camera_image_error">目标地址错误</string>
 
+
+    <!-- 手机控制 PC -->
+    <string name="control_request">Control PC</string>
+    <string name="control_request_failed">Unable to request control</string>
+    <string name="control_failed">Control failed (%1$d)</string>
+    <string name="rdp_keyboard">Keyboard</string>
+    <string name="rdp_switch_back">Back to cast</string>
 </resources>

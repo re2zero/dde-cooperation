@@ -1,40 +1,65 @@
-// SPDX-FileCopyrightText: 2024 UnionTech Software Technology Co., Ltd.
+// SPDX-FileCopyrightText: 2024 - 2026 UnionTech Software Technology Co., Ltd.
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "secureconfig.h"
 
-#include "configs/crypt/cert.h"
+#include "sslcertconf.h"
 
-// SecureConfig::SecureConfig() {
-// }
+#include <cstdlib>
+#include <string>
 
+namespace {
+
+std::string &configuredProfile()
+{
+    static std::string path;
+    return path;
+}
+
+// Android has no QStandardPaths. The app passes its cache directory through
+// JNI; TMPDIR is only a fallback for debugging.
+std::string certificateFile()
+{
+    std::string profile = configuredProfile();
+    if (profile.empty()) {
+        profile = "/data/local/tmp";
+        if (const char *tmp = std::getenv("TMPDIR"); tmp && *tmp) {
+            profile = tmp;
+        }
+    }
+
+    SslCertConf::ins()->generateCertificate(profile);
+    return SslCertConf::ins()->getCertificatePath();
+}
+
+}   // namespace
+
+void SecureConfig::setProfilePath(const std::string &path)
+{
+    configuredProfile() = path;
+}
 
 std::shared_ptr<NetUtil::Asio::SSLContext> SecureConfig::serverContext()
 {
-    auto rsa_crt = Cert::instance()->getRSACrt();
-    auto rsa_key = Cert::instance()->getRSAKey();
-    asio::const_buffer cert_buf(rsa_crt.data(), rsa_crt.size());
-    asio::const_buffer key_buf(rsa_key.data(), rsa_key.size());
+    const auto certFile = certificateFile();
 
     // Create and prepare a new SSL server context
     auto context = std::make_shared<NetUtil::Asio::SSLContext>(asio::ssl::context::tlsv13);
-    context->use_certificate(cert_buf, asio::ssl::context::pem);
-    context->use_rsa_private_key(key_buf, asio::ssl::context::pem);
+    context->use_certificate_file(certFile, asio::ssl::context::pem);
+    context->use_rsa_private_key_file(certFile, asio::ssl::context::pem);
 
     return context;
 }
 
-
 std::shared_ptr<NetUtil::Asio::SSLContext> SecureConfig::clientContext()
 {
-    auto rsa_crt = Cert::instance()->getRSACrt();
-    asio::const_buffer cert_buf(rsa_crt.data(), rsa_crt.size());
+    const auto certFile = certificateFile();
 
     // Create and prepare a new SSL client context
     auto context = std::make_shared<NetUtil::Asio::SSLContext>(asio::ssl::context::tlsv13);
     // context->set_verify_mode(asio::ssl::verify_peer | asio::ssl::verify_fail_if_no_peer_cert);
-    context->use_certificate(cert_buf, asio::ssl::context::pem);
+    context->use_certificate_file(certFile, asio::ssl::context::pem);
 
     return context;
 }

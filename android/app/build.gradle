@@ -113,6 +113,10 @@ android {
         exclude 'META-INF/*******'
     }
 
+    testOptions {
+        unitTests.returnDefaultValues = true
+    }
+
     applicationVariants.all { variant ->
         // apk 输出文件名配置 rootProject.getName() +
         variant.outputs.all { output ->
@@ -135,6 +139,7 @@ dependencies {
 
     implementation project(':library:droidvnc-ng')
     implementation project(':modules:cooperation')
+    implementation project(':modules:freerdp')
 
     implementation "org.jetbrains.kotlinx:kotlinx-serialization-json:1.5.1"
 
@@ -222,4 +227,7 @@ dependencies {
     // 设备唯一标识：http://msa-alliance.cn/col.jsp?id=120
     // 嵌套滚动容器：https://github.com/donkingliang/ConsecutiveScroller
     // 隐私调用监控：https://github.com/huage2580/PermissionMonitor
+
+    // 手机控制 PC 状态机/证书固定单元测试
+    testImplementation 'junit:junit:4.13.2'
 }

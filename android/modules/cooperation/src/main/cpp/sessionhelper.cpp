@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2024 UnionTech Software Technology Co., Ltd.
+// SPDX-FileCopyrightText: 2024 - 2026 UnionTech Software Technology Co., Ltd.
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -6,6 +6,9 @@
 #include <iostream>
 #include <memory>
 
+#include "manager/tunnelmanager.h"
+#include "manager/secureconfig.h"
+#include "session/session.h"
 #include "utils.h"
 
 #define COO_SESSION_PORT 51598
@@ -71,6 +74,11 @@ int SessionHelper::init(JNIEnv *env, jobject object, jstring ip)
 // 此函数位于C++创建的线程
 void SessionHelper::callbackConnectChanged(int result, const std::string &reason)
 {
+    // A lost session invalidates every tunnel stream; the coordinator will
+    // report the control session as lost and the RDP activity disconnects.
+    if ((result == RPC_DISCONNECTED || result == RPC_ERROR) && _tunnelManager)
+        _tunnelManager->onPeerDisconnected();
+
     // Java虚拟机对象不允许线程共享，当前线程获取，通过反射回调Java方法
     JNIEnv *env = nullptr;
     _jvm->AttachCurrentThread(std::addressof(env), nullptr);
@@ -159,6 +167,15 @@ void SessionHelper::initManager(std::string const &ip)
             *res_msg = res.as_json().serialize();
         }
             return true;
+        case APPLY_CONTROL_RESULT:
+        case APPLY_CONTROL_STOP:
+        case APPLY_CONTROL_CANCELED: {
+            // 206-208 are PC-initiated requests. Forward the raw JSON to the
+            // Java coordinator and acknowledge so the PC's async request ends.
+            callbackRpcResult(mask, json_value.serialize());
+            *res_msg = "{\"flag\":22}";
+        }
+            return true;
         }
 
         // unhandle message
@@ -182,6 +199,17 @@ void SessionHelper::initManager(std::string const &ip)
     _sessionManager->setSessionExtCallback(msg_cb);
     // _sessionManager->updatePin(COO_HARD_PIN);
     // _sessionManager->sessionListen();
+
+    _tunnelManager = std::make_unique<TunnelManager>();
+    _tunnelManager->setSendHandler([this](int mask, const std::string &payload) {
+        if (!_sessionManager || _confirmTargetAddress.empty())
+            return false;
+        return _sessionManager->sendTunnelMessage(_confirmTargetAddress, mask, payload);
+    });
+    _sessionManager->setTunnelMessageHandler([this](int mask, const std::string &payload) {
+        if (_tunnelManager)
+            _tunnelManager->onTunnelMessage(mask, payload);
+    });
 }
 
 // 设置存储文件夹
@@ -191,6 +219,12 @@ void SessionHelper::setStoragePath(const std::string &root, const std::string &f
         _sessionManager->setStorageRoot(root);
         _sessionManager->updateSaveFolder(folderName);
     }
+}
+
+void SessionHelper::setCacheDir(const std::string &path)
+{
+    if (!path.empty())
+        SecureConfig::setProfilePath(path);
 }
 
 // 设置设备名称
@@ -262,4 +296,71 @@ void SessionHelper::requestStopProjection(const std::string &myNick)
     msg.fingerprint = _selfFingerPrint; // send self fingerprint
     std::string jsonMsg = msg.as_json().serialize();
     _sessionManager->sendRpcRequest(_confirmTargetAddress, APPLY_PROJECTION_STOP, jsonMsg);
+}
+
+// 手机控制 PC 申请（205）
+bool SessionHelper::requestControl(const std::string &controlId, int flag)
+{
+    if (!_sessionManager || _confirmTargetAddress.empty() || _serveIp.empty()) {
+        return false;
+    }
+
+    ControlMessage msg;
+    msg.flag = flag;
+    msg.controlId = controlId;
+    msg.nick = _deviceName;
+    msg.selfIp = _serveIp;
+    msg.tunnel = true;
+    const std::string jsonMsg = msg.as_json().serialize();
+    _sessionManager->sendRpcRequest(_confirmTargetAddress, APPLY_CONTROL, jsonMsg);
+    return true;
+}
+
+// 停止控制（207）
+void SessionHelper::stopControl(const std::string &controlId, const std::string &reason)
+{
+    if (!_sessionManager || _confirmTargetAddress.empty()) {
+        return;
+    }
+
+    ControlMessage msg;
+    msg.flag = ASK_QUIET;
+    msg.controlId = controlId;
+    msg.reason = reason;
+    const std::string jsonMsg = msg.as_json().serialize();
+    _sessionManager->sendRpcRequest(_confirmTargetAddress, APPLY_CONTROL_STOP, jsonMsg);
+}
+
+// 取消/失败（208）
+void SessionHelper::cancelControl(const std::string &controlId, int error,
+                                  const std::string &stage)
+{
+    if (!_sessionManager || _confirmTargetAddress.empty()) {
+        return;
+    }
+
+    ControlMessage msg;
+    msg.flag = ASK_QUIET;
+    msg.controlId = controlId;
+    msg.error = error;
+    msg.stage = stage;
+    const std::string jsonMsg = msg.as_json().serialize();
+    _sessionManager->sendRpcRequest(_confirmTargetAddress, APPLY_CONTROL_CANCELED, jsonMsg);
+}
+
+// 隧道本地端口（B4）：监听 127.0.0.1:0，由 TunnelManager 返回实际端口。
+int SessionHelper::startTunnelForward(const std::string &serviceId)
+{
+    if (!_tunnelManager || _confirmTargetAddress.empty()) {
+        return 0;
+    }
+
+    return _tunnelManager->startLocalForward(serviceId);
+}
+
+void SessionHelper::stopTunnelForward(const std::string &serviceId)
+{
+    if (_tunnelManager) {
+        _tunnelManager->stopLocalForward(serviceId);
+    }
 }

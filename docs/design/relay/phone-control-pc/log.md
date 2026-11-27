@@ -39,3 +39,184 @@
 - B2/B3/B4 置 `ready`；当前棒次 B2。
 - 下一动作：B2 先做 RQ1（内嵌 shadow、证书/凭据、100 次启停、1080p 基线），
   记录 G1；随后实现 `RemoteControlServer`/`FreeRdpShadowServer` 与 205–208。
+
+## 2026-11-27 — B2 认领
+
+- 分支 `relay/b2-pc`，base `976a0d25`（B1 评审通过提交）。
+- 顺序：RQ1（内嵌 shadow/证书/凭据/100 次启停/1080p）→ `RemoteControlServer`/
+  `FreeRdpShadowServer` → 205–208 分发/状态机/UI → 测试与交接。
+- 环境限制：本机未安装 `freerdp3-dev`/shadow 运行库，且无免密 sudo；
+  RQ1 用下载的 `.deb` 解包 sysroot 编译验证，产品构建仍按系统依赖声明。
+
+## 2026-11-27 — B2 交接（PC 服务端）
+
+- 分支 `relay/b2-pc`，代码提交 `9ca4233e`；base `976a0d25`。
+- 实现：
+  - `net/control/controlprotocol.{h,cpp}`：205–208 字段/错误码/controlId/证书指纹校验，
+    `v!=1` 保留 controlId 供 206 UNSUPPORTED；206 始终携带 `error`（含 0）。
+  - `RemoteControlServer` + `FreeRdpShadowServer`：进程内嵌 shadow，回环
+    `127.0.0.1:33900–33999`，TLS + 自定义 Authenticate（失败返回 -1），
+    `clientConnected` 只在认证成功后发；证书 DER SHA-256 指纹。
+  - `PhoneControlManager`：Idle/Casting/Pending/Starting/Controlling/ReconnectWait/Stopping，
+    60 s 确认、5 s 建连、10 s 重连；一次性凭据 TTL 600 s；`controlId` 幂等；
+    与 `TunnelManager` 的 `rdp` 服务注册/注销；`selfIp` 与会话目标校验。
+  - 确认/状态 UI；`PhoneHelper` 投屏窗口关闭与 `setCasting` 接入；
+    `enable_phone_control` 配置键。
+  - CMake：`net/control/*` 编入 core；FreeRDP 可选，缺失时 205 回 UNSUPPORTED。
+- 测试：
+  - 全量 `coop_tests` 622 项：616 通过、6 跳过（FreeRDP 后端/Xvfb 专用），
+    无 FreeRDP 构建 29 通过/1 跳过。
+  - Xvfb `:98`（1920×1080）后端 6/6；`:93`（2560×1440）2/2；
+    xfreerdp3 错误密码拒绝、正确密码连上，`clientConnected` 仅认证成功后发一次。
+  - `cooperation-core` 共享库构建通过。
+- RQ1/G1：
+  - RQ1 100 次空载启停稳定；B2 20 次启停：1080p 306 ms（15.3 ms/次）、
+    1440p 472 ms（23.6 ms/次）；RSS 首载 +5.34 MB，预热后 10→100 次 +40 KB；
+    fd/线程 0 增长。
+  - 每客户端会话 RSS 约 +5–6 MB；G1 取进程内嵌，B6 若不可接受切 helper，接口/协议不变。
+- 已知限制：
+  - `shadow_server_stop` 等待客户端退出；B6 真机测最坏停止时间。
+  - 设置界面未加 `enable_phone_control` 入口；201+ASK_QUIET 切换属 B5。
+  - `selfIp` 依赖 `confirmTargetAddress`，NAT/地址不一致按 PROTOCOL_ERROR。
+- 下一棒：B3（Android 客户端，RQ2）与 B4（隧道，RQ3）已 ready，可并行；
+  B5 依赖三者合入。
+
+## 2026-11-27 — B2 凭据 TTL 修正
+
+- 提交 `d122b6af`：`FreeRdpShadowServer::authenticate` 在比较用户名/密码前检查
+  `Config::expiresAt`，过期直接返回 -1；`PhoneControlManager` 启动时把 206 的
+  `expiresAt` 传入后端。
+- 新增 `RejectsExpiredCredentials` 集成用例（xfreerdp3 正确密码但 TTL 已过 → 不产生
+  `clientConnected`）。
+- 回归：coop_tests 623 项，616 通过/7 跳过；Xvfb :98 后端 7/7；:93 1440p 2/2。
+- `state.yaml` 的 `last_commit`/`last_good_commit`/B2 `last_commit` 更新为 `d122b6af`。
+
+## 2026-11-27 — B3 认领（先做 RQ2）
+
+- 分支 `relay/b3-android`，base `ee3ed052`（B2 交接 tip；串行基于 B2，B5 可快进合并）。
+- 顺序：RQ2（FreeRDP 3.22.0 原生库，`arm64-v8a`/`armeabi-v7a`，
+  `WITH_MEDIACODEC=1`，构建可复现，APK 增量/30 min 稳定性/输入延迟测量）→ B3 实现
+  （`:modules:freerdp`、`RdpActivity`、证书固定、输入、`pauseCapture/resumeCapture`、
+  `ControlSessionCoordinator`、JNI 205/207/208）。
+- 环境：SDK `~/android-sdk`（NDK 27.0.11902837、CMake 3.22.1、OpenSSL 1.1 预编译、
+  zstd），JDK 17，Gradle 7.5，模拟器 android-30；无真机，30 min/输入延迟先以模拟器
+  与本地 shadow 记录，真机项留给 B5/B6 复核。
+- 备注：`gradlew` 在仓库中无执行位，构建命令统一用 `bash gradlew ...`（不改文件模式）。
+
+## 2026-11-27 — B3 交接（Android 客户端 / RQ2）
+
+- 分支 `relay/b3-android`，代码提交 `56be7737`；base `ee3ed052`（B2 交接 tip）。
+- RQ2（FreeRDP 3.22.0 Android 原生库）：
+  - 脚本 `android/scripts/build-freerdp-android.sh`：NDK 27.0.11902837、API 26、
+    CMake 3.22.1、预编译 OpenSSL 1.1；`WITH_MEDIACODEC=ON`、`WITH_SERVER=OFF`、
+    静态 `freerdp3`/`freerdp-client3`/`winpr3`，NDK `llvm-strip` 后落入
+    `modules/freerdp/src/main/jniLibs/<abi>/`。
+  - 可复现：`--verify-reproducible` 在另一 build 目录完整重建，两 ABI 三个库
+    SHA-256 全部一致（arm64 `477556e7…`/`2ba12334…`/`665286f1…`，
+    armv7 `4e40c44d…`/`8a620a3f…`/`da627447…`）。修正点：winpr 会把
+    `CMAKE_INSTALL_PREFIX` 编进配置路径，改为固定 `/usr/local` 并用
+    `cmake --install --prefix` 重定向。
+  - APK 增量：arm64 debug 原生库 4.03 MiB，双 ABI 约 6.9 MiB（限值 15 MB）。
+- 实现：
+  - `:modules:freerdp`：aFreeRDP 的 Java/C 核心 + 3.22.0 头文件/预编译库，
+    JNI 由 Gradle CMake 构建（`libfreerdp-android.so`）；`SessionView` 补
+    `BaseInputConnection`（IME 文本/回车/退格）与 `KeyProcessingListener`。
+  - `RdpActivity`：ManualBookmark（TLS、RemoteFX、GFX/H.264 关闭）、证书固定
+    （`CertificatePinning`，支持 `sha256:` 与 PEM）、3×500 ms 重连、全屏沉浸、
+    连接结束清空密码。
+  - `ControlSessionCoordinator`：纯状态机（注入 JNI/采集/启动器/调度/时钟），
+    205/206/207/208、错误码 0–15、60/5/10 s 定时器、凭据 TTL 校验、
+    同步失败不发 208；JNI 侧新增 205 发送、207/208（flag 12）与 206–208 上抛。
+  - 采集：`MediaProjectionService.pauseCapture/resumeCapture` 复用 token，
+    仅在确有 VirtualDisplay/ImageReader 时置暂停，恢复失败回退。
+- 测试：
+  - `:app:assembleDebug` 通过；`ControlSessionControllerTest` 17/17。
+  - 模拟器（android-30 x86_64，1080p/1440p）对 B2 本地 shadow：TLS 连接、
+    画面、触摸/滚轮/硬件键/软键盘文本、证书固定正反例、重连均通过。
+  - 1080p 30 min soak：30 次采样 PID 不变、无 ANR/崩溃，
+    VmRSS 248048–261016 KB（mean 255716），GC 后回落。
+- 实测纠偏（关键缺陷）：
+  - `WITH_CHANNELS=OFF` 时 FreeRDP 3.x 因 NetworkAutoDetect/DeviceRedirection
+    默认开启，dlopen `librdpdr-client.so` 失败；必须 `WITH_CHANNELS=ON`（rdpdr 静态链接）。
+  - FreeRDP 会把已信任证书写入 `known_hosts` 并跳过回调，导致指纹固定被绕过；
+    每次连接前清空 `${HOME}/rdp-certs/server` 并设置 `ConfigPath`。
+  - 手指点击 `buttonState=0` 需按左键；鼠标事件缺 `PTR_FLAGS_MOVE` 时 shadow 不移动光标。
+  - 重连次数判断 `in 1 until MAX` 漏掉第 0 次；软键盘需 `requestFocus()` 后再
+    `showSoftInput`，且 `OnVerifiyCertificateEx`（原拼写）与静态
+    `OnVerifyCertificateEx` 需分别实现。
+- 已知限制：
+  - 模拟器无法给输入延迟/真机帧率；H.264/MediaCodec 运行路径未触发（shadow 用
+    RemoteFX），真机性能与 30 min 复测留 B5/B6，G3 仍 pending。
+  - 隧道属 B4：debug 回退 33900 直连，release 返回 `TUNNEL_UNAVAILABLE`。
+  - 控制按钮未按投屏状态禁用；中文 IME、剪贴板/音频/多屏/4K/Wayland 不在本期。
+- 门禁：G1=decided_in_process；G2=decided_tunnel；G4=go；G3 pending。
+- 下一棒：B3 完成；B4（隧道）ready，B5 依赖 B2/B3/B4 合入后做 201+`ASK_QUIET`
+  切换联调（20 次）与真机 30 min/延迟复测，B6 收口性能/打包。
+
+## 2026-11-27 — B4 交接（Android 隧道）
+
+- 分支 `relay/b4-tunnel`，代码提交 `a94d25fb`；base `dc33ccb3`（B3 交接 tip）。
+- 实现：
+  - 新增非 Qt `TunnelManager`（`android/modules/cooperation/src/main/cpp/manager/tunnelmanager.{h,cpp}`），
+    与 PC 共用 `src/lib/common/session/tunnelproto.h`：OPEN/OPEN_ACK JSON，DATA/ACK/CLOSE
+    大端二进制；16 KiB 分片、256 KiB 窗口、低水位 64 KiB、待写上限 1 MiB、OPEN 5 s 超时；
+    只允许 `rdp`，服务名白名单、32 hex token、随机非零 stream id、单 peer。
+  - `SessionWorker`/`SessionManager` 增加 `sendTunnelMessage`、`onTunnelMessage`：隧道帧在
+    JSON 解析前分流，超过 64 KiB 丢弃；发送优先匹配目标会话，NAT 下回退到已连接 client。
+  - `SessionHelper` 创建并接线 TunnelManager；RPC_DISCONNECTED/RPC_ERROR 立即清空所有流。
+  - JNI 落实 `startTunnelForward`/`stopTunnelForward`；新增 `setCacheDir` 把应用 cacheDir
+    传给 SecureConfig（修复 `/data/local/tmp` 不可写导致 SSL context 崩溃）。
+  - Coordinator：206 后启动本地转发，失败回 208 `TUNNEL_UNAVAILABLE`；切回、丢会话、
+    失败路径都停止转发；注册 `ConnectivityManager` 默认网络回调，断网立即结束控制；
+    移除 debug 33900 直连回退；修复匿名 listener 自递归 StackOverflow。
+  - 206 `expiresAt` 按协议毫秒校验（B3 默认时钟按秒，已修）。
+  - debug-only `ControlE2EActivity` 作为可复现驱动（登录→205→控制→RDP），不进入 release。
+- 验证（android-30 x86_64 模拟器，KVM；PC Xvfb :98 1920x1080、:93 2560x1440；
+  B2 组件 harness：SessionManager + TunnelManager + FreeRdpShadowServer）：
+  - 1080p：205→206 302 ms，本地监听 `127.0.0.1:45553`，RDP 桌面 1920x1080，
+    CONTROLLING；harness `CLIENT_CONNECTED`；点击使 Xvfb 指针移动。
+  - 1440p：206 302 ms，`RDP desktop 2560x1440`，CONTROLLING；点击与重连后输入正常。
+  - 断线重连：harness 主动 CLOSE 隧道流，手机侧 0.86 s 重建流并 `RDP connected`
+    （PC 侧 TEST_DROP→新 `CLIENT_CONNECTED` 0.91 s），远小于 5 s，状态保持 CONTROLLING。
+  - 切回：Back to cast → PC 收到 207、`TUNNEL_CLOSED`、手机停转发、监听端口关闭、状态 IDLE。
+  - 断网（`cmd connectivity airplane-mode enable`，框架级断网）：手机约 0.1 s 内
+    IDLE、停转发、关监听、结束 RDP；恢复网络后 PC shadow 约 39 s 才释放旧客户端，
+    期间重新 205 会被 `connection limit [1] reached` 拒绝，释放后重新控制成功
+    （2560x1440）。手机侧 T-07 达标，PC 侧释放时延留 B6。
+  - 1080p 30 min：30 次采样，PID 不变，无 ANR/崩溃；app PSS 138367–140429 KB
+    （mean 139580），launcher RSS 118112→129740 KB（+11.4 MB，约 0.39 MB/min）。
+    隧道字节：96,552 个视频 DATA（972.4 MB）、40,410 个输入 DATA（2.39 MB）、
+    136,949 个 ACK；隧道层额外 0.169%，含会话 FBE 信封 0.955%（<1%）。
+  - 1440p 30 min：30 次采样，PID 不变，无 ANR/崩溃；app PSS 189431–204220 KB
+    （mean 190564；首采样含启动，稳态 189–191 MB），launcher RSS 163664→172612 KB
+    （+8.7 MB，311.1 KB/min）。
+  - 协议级 host 测试（临时 harness，未入库：`tunnelmanager.cpp` + android/log.h stub
+    + 模拟 PC peer）：白名单拒绝非 `rdp`；未知服务的 OPEN 回 `ok=false`；10 MB 随机数据
+    双向回环 **逐字节一致**、全部字节均收到 ACK；stop 后本地监听关闭；无 OPEN_ACK 时
+    本地流 5005 ms 后关闭（OPEN 5 s 超时）。T-02/T-03/T-04/T-06 通过；
+    ASan/UBSan（含 leak 检查）无错误。
+  - Android 单测 20/20；debug x86_64 APK 构建通过。
+- 实测纠偏：
+  - `expiresAt` 单位：协议为 Unix epoch 毫秒；B3 的默认时钟按秒，真实 206 会被判过期。
+  - picojson `PICOJSON_USE_INT64` 必须在同一 `.so` 的所有 TU 一致，否则 1101 的
+    `stream` 字段被按 double 解析而失败；`tunnelmanager.cpp` 显式定义。
+  - SecureConfig 默认 `/data/local/tmp`（771，shell:shell）不可写，SSL context 抛异常；
+    改为应用 cacheDir（JNI `setCacheDir`）。
+  - Coordinator 匿名 listener 中 `listener?.onStateChanged` 解析到自身，触发 StackOverflow；
+    字段重命名为 `externalListener`。
+  - CMake 源文件 GLOB 不追踪新增文件；干净构建无影响，本地增量构建需重新 configure。
+- 已知限制：
+  - 完整断网：手机通过 `ConnectivityManager.onLost` 立即清理，但 PC 侧没有会话/tunnel
+    心跳，shadow 依赖 FreeRDP 传输超时（实测约 39 s）才释放旧客户端；期间重新 205 会
+    因 `connection limit [1]` 失败。会话层也不自动重连（`SessionWorker` 对已知 host 的
+    RPC_DISCONNECTED 返回 false），需用户重新发起 205。B5/B6 决定是否加 PC 侧心跳/主动停止。
+  - 30 min 内 PC launcher RSS 缓慢上升（1080p +11.4 MB，1440p +8.7 MB，约 0.3–0.4 MB/min），
+    手机 app PSS 平稳；疑 FreeRDP/Qt 堆，B6 复核。
+  - T-03 已由 host 10 MB 双向随机流逐字节验证；T-02/T-06 由同一 host 测试覆盖；
+    T-05（对端不匹配）由 PC B2 测试覆盖；T-07 手机侧 <1 s 清理达标，PC 侧释放/重连
+    时延见上。host 协议测试尚未入库，B6 建议并入 CI（Gradle 之外的 native test target）。
+  - 隧道单 peer、单 `rdp` 服务；T-08 并发服务（控制+文件传输）留 B5。
+  - `sendTunnelMessage` 在目标 IP 不匹配时回退到唯一已连接 client（兼容模拟器 NAT）；
+    多设备同时连接时可能串话，B6 应改为按 session 绑定。
+- 门禁：G1/G2 不变；G3 仍 pending（真机性能 B6）。
+- 下一棒：B4 ready；B5 合入 B2/B3/B4，做 201+`ASK_QUIET` 20 次切换与真机复测。

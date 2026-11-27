@@ -18,6 +18,8 @@
 #include "share/sharecooperationservicemanager.h"
 #ifdef ENABLE_PHONE
 #include "helper/phonehelper.h"
+#include "control/phonecontrolmanager.h"
+#include "control/controlprotocol.h"
 #endif
 #include "utils/cooperationutil.h"
 #ifdef ENABLE_COMPAT
@@ -54,6 +56,12 @@ NetworkUtilPrivate::NetworkUtilPrivate(NetworkUtil *qq)
                                    UNI_SHARE_SERVER_PORT);
     connect(sessionManager, &SessionManager::tunnelMessageReceived,
             tunnelManager, &TunnelManager::onTunnelMessage, Qt::QueuedConnection);
+#ifdef ENABLE_PHONE
+    connect(control::PhoneControlManager::instance(), &control::PhoneControlManager::sendMessage,
+            this, [this](const QString &target, int mask, const QString &json) {
+                q->sendControlMessage(target, mask, json);
+            });
+#endif
 
     // Transfer services are temporary: the sender registers its file server,
     // the receiver opens a loopback forward for the announced service.
@@ -287,6 +295,46 @@ NetworkUtilPrivate::NetworkUtilPrivate(NetworkUtil *qq)
                                           Qt::QueuedConnection);
         }
             return true;
+        case APPLY_CONTROL: {
+            DLOG << "Handling APPLY_CONTROL message";
+            const std::string payload = json_value.serialize();
+            *res_msg = control::PhoneControlManager::handleSyncMessage(APPLY_CONTROL, payload);
+            q->metaObject()->invokeMethod(control::PhoneControlManager::instance(),
+                                          "onApplyControl", Qt::QueuedConnection,
+                                          Q_ARG(QString, QString()),
+                                          Q_ARG(QByteArray, QByteArray::fromStdString(payload)));
+        }
+            return true;
+        case APPLY_CONTROL_RESULT: {
+            DLOG << "Handling APPLY_CONTROL_RESULT message";
+            const std::string payload = json_value.serialize();
+            *res_msg = control::PhoneControlManager::handleSyncMessage(APPLY_CONTROL_RESULT, payload);
+            q->metaObject()->invokeMethod(control::PhoneControlManager::instance(),
+                                          "onControlResult", Qt::QueuedConnection,
+                                          Q_ARG(QString, QString()),
+                                          Q_ARG(QByteArray, QByteArray::fromStdString(payload)));
+        }
+            return true;
+        case APPLY_CONTROL_STOP: {
+            DLOG << "Handling APPLY_CONTROL_STOP message";
+            const std::string payload = json_value.serialize();
+            *res_msg = control::PhoneControlManager::handleSyncMessage(APPLY_CONTROL_STOP, payload);
+            q->metaObject()->invokeMethod(control::PhoneControlManager::instance(),
+                                          "onControlStop", Qt::QueuedConnection,
+                                          Q_ARG(QString, QString()),
+                                          Q_ARG(QByteArray, QByteArray::fromStdString(payload)));
+        }
+            return true;
+        case APPLY_CONTROL_CANCELED: {
+            DLOG << "Handling APPLY_CONTROL_CANCELED message";
+            const std::string payload = json_value.serialize();
+            *res_msg = control::PhoneControlManager::handleSyncMessage(APPLY_CONTROL_CANCELED, payload);
+            q->metaObject()->invokeMethod(control::PhoneControlManager::instance(),
+                                          "onControlCanceled", Qt::QueuedConnection,
+                                          Q_ARG(QString, QString()),
+                                          Q_ARG(QByteArray, QByteArray::fromStdString(payload)));
+        }
+            return true;
 #endif
         }
 
@@ -478,6 +526,15 @@ void NetworkUtilPrivate::handleAsyncRpcResult(int32_t type, const QString respon
         } else {
             DLOG << "Apply share successful";
         }
+        break;
+    }
+    case APPLY_CONTROL:
+    case APPLY_CONTROL_RESULT:
+    case APPLY_CONTROL_STOP:
+    case APPLY_CONTROL_CANCELED: {
+        // The control protocol has its own asynchronous 206/207/208 path; the
+        // RPC-level response is only an acknowledgement.
+        DLOG << "Control RPC result ignored, type:" << type;
         break;
     }
     default:
@@ -975,10 +1032,36 @@ void NetworkUtil::sendBarrierReady(const QString &ip)
     d->sessionManager->sendRpcRequest(ip, APPLY_BARRIER_READY, jsonMsg);
 }
 
+void NetworkUtil::sendControlMessage(const QString &ip, int mask, const QString &json)
+{
+    if (!d->sessionManager || ip.isEmpty())
+        return;
+    DLOG << "Sending control message:" << mask << "to:" << ip.toStdString();
+    d->sessionManager->sendRpcRequest(ip, mask, json);
+}
+
 void NetworkUtil::setTunnelPeer(const QString &ip)
 {
     if (d->tunnelManager)
         d->tunnelManager->setPeer(ip);
+}
+
+QString NetworkUtil::tunnelPeer() const
+{
+    return d->tunnelManager ? d->tunnelManager->peer() : QString();
+}
+
+bool NetworkUtil::registerTunnelService(const QString &serviceId, quint16 port)
+{
+    // Always loopback: the peer can never ask us to expose an arbitrary host.
+    return d->tunnelManager
+            && d->tunnelManager->registerService(serviceId, QStringLiteral("127.0.0.1"), port);
+}
+
+void NetworkUtil::unregisterTunnelService(const QString &serviceId)
+{
+    if (d->tunnelManager)
+        d->tunnelManager->unregisterService(serviceId);
 }
 
 quint16 NetworkUtil::startTunnelForward(const QString &serviceId)

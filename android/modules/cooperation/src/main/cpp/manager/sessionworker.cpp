@@ -1,4 +1,4 @@
-﻿// SPDX-FileCopyrightText: 2024 UnionTech Software Technology Co., Ltd.
+﻿// SPDX-FileCopyrightText: 2024 - 2026 UnionTech Software Technology Co., Ltd.
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -6,6 +6,8 @@
 #include "secureconfig.h"
 #include "sessionmanager.h"
 #include "log.h"
+
+#include "session/tunnelproto.h"
 
 #include <memory>
 #include <vector>
@@ -213,6 +215,30 @@ void SessionWorker::setExtMessageHandler(ExtenMessageHandler cb)
     _extMsghandler = std::move(cb);
 }
 
+void SessionWorker::setTunnelMessageHandler(std::function<void(int, const std::string &)> cb)
+{
+    _tunnelMsghandler = std::move(cb);
+}
+
+bool SessionWorker::onTunnelMessage(const std::string &remote, const proto::OriginMessage &msg)
+{
+    (void)remote;
+
+    if (!isTunnelMessageType(msg.mask))
+        return false;
+
+    // Tunnel frames are raw bytes and must never enter the JSON parser.
+    if (static_cast<int64_t>(msg.json_msg.size()) > TUNNEL_MAX_FRAME_SIZE) {
+        WLOG("onTunnelMessage: drop oversized frame, mask: %d size: %zu",
+             msg.mask, msg.json_msg.size());
+        return true;
+    }
+
+    if (_tunnelMsghandler)
+        _tunnelMsghandler(msg.mask, msg.json_msg);
+    return true;
+}
+
 void SessionWorker::setCallbacks(std::shared_ptr<SessionCallback> cb)
 {
     _callback = cb;
@@ -300,6 +326,38 @@ bool SessionWorker::sendAsyncRequest(const std::string &target, const proto::Ori
         return true;
     }
 
+    return false;
+}
+
+bool SessionWorker::sendTunnelMessage(const std::string &target, int mask,
+                                      const std::string &payload)
+{
+    if (target.empty()) {
+        WLOG("sendTunnelMessage: empty target");
+        return false;
+    }
+
+    // Prefer the session that belongs to the target peer. The client side may
+    // be connected to a different device, and blindly using it would leak
+    // tunnel frames to the wrong peer.
+    if (_client && _client->hasConnected(target)) {
+        _client->sendMessage(target, mask, payload);
+        return true;
+    }
+
+    if (_server && _server->hasConnected(target)) {
+        _server->sendMessage(target, mask, payload);
+        return true;
+    }
+
+    // NAT fallback: the advertised IP may differ from the socket endpoint.
+    if (_client && _client->IsConnected()) {
+        WLOG("sendTunnelMessage: using connected client fallback for: %s", target.c_str());
+        _client->sendMessage(target, mask, payload);
+        return true;
+    }
+
+    WLOG("sendTunnelMessage: no connected session for: %s", target.c_str());
     return false;
 }
 

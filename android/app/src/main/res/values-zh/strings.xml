@@ -298,4 +298,11 @@
     <!-- 拍照和拍摄 -->
     <string name="camera_launch_fail">无法启动相机</string>
     <string name="camera_image_error">目标地址错误</string>
+
+    <!-- 手机控制 PC -->
+    <string name="control_request">控制电脑</string>
+    <string name="control_request_failed">无法发起控制</string>
+    <string name="control_failed">控制失败（%1$d）</string>
+    <string name="rdp_keyboard">键盘</string>
+    <string name="rdp_switch_back">切回投屏</string>
 </resources>

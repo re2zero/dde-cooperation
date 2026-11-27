@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2024 UnionTech Software Technology Co., Ltd.
+// SPDX-FileCopyrightText: 2024 - 2026 UnionTech Software Technology Co., Ltd.
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -41,6 +41,14 @@ Java_com_deepin_cooperation_JniCooperation_setStorageFolder(JNIEnv *env, jobject
     std::string storagePath = jstringToString(env, root_path);  
     std::string storageFolder = jstringToString(env, dir_name);
     SessionHelper::getInstance().setStoragePath(storagePath, storageFolder);
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_deepin_cooperation_JniCooperation_setCacheDir(JNIEnv *env, jobject thiz,
+                                                       jstring path) {
+    (void) thiz;
+    SessionHelper::getInstance().setCacheDir(jstringToString(env, path));
 }
 
 extern "C"
@@ -92,4 +100,49 @@ JNIEXPORT jint JNICALL
 Java_com_deepin_cooperation_JniCooperation_getStatus(JNIEnv *env, jobject thiz) {
     jint result = 0;
     return result;
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_deepin_cooperation_JniCooperation_requestControl(JNIEnv *env, jobject thiz,
+                                                          jstring control_id, jint flag) {
+    std::string controlId = jstringToString(env, control_id);
+    return SessionHelper::getInstance().requestControl(controlId, flag) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_deepin_cooperation_JniCooperation_stopControl(JNIEnv *env, jobject thiz,
+                                                        jstring control_id, jstring reason) {
+    std::string controlId = jstringToString(env, control_id);
+    std::string stopReason = jstringToString(env, reason);
+    SessionHelper::getInstance().stopControl(controlId, stopReason);
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_deepin_cooperation_JniCooperation_cancelControl(JNIEnv *env, jobject thiz,
+                                                          jstring control_id, jint error,
+                                                          jstring stage) {
+    std::string controlId = jstringToString(env, control_id);
+    std::string cancelStage = jstringToString(env, stage);
+    SessionHelper::getInstance().cancelControl(controlId, error, cancelStage);
+}
+
+extern "C"
+JNIEXPORT jint JNICALL
+Java_com_deepin_cooperation_JniCooperation_startTunnelForward(JNIEnv *env, jobject thiz,
+                                                               jstring service) {
+    (void) thiz;
+    std::string serviceId = jstringToString(env, service);
+    return SessionHelper::getInstance().startTunnelForward(serviceId);
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_deepin_cooperation_JniCooperation_stopTunnelForward(JNIEnv *env, jobject thiz,
+                                                              jstring service) {
+    (void) thiz;
+    std::string serviceId = jstringToString(env, service);
+    SessionHelper::getInstance().stopTunnelForward(serviceId);
 }

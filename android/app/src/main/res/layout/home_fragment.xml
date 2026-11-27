@@ -83,7 +83,7 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintVertical_bias="0.75"
+        app:layout_constraintVertical_bias="0.62"
         app:layout_constraintWidth_percent="0.8"/>
 
     <androidx.appcompat.widget.AppCompatButton
@@ -97,6 +97,21 @@
         android:textColor="#B3000000"
         android:text="@string/cooperation_activity_disconnect"
         app:layout_constraintTop_toBottomOf="@id/btn_cast_start"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintWidth_percent="0.8"/>
+
+    <androidx.appcompat.widget.AppCompatButton
+        style="@style/ButtonStyle"
+        android:id="@+id/btn_control_start"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:background="@drawable/background_button_confirm"
+        android:layout_marginTop="@dimen/dp_15"
+        android:textSize="14sp"
+        android:textColor="#B3000000"
+        android:text="@string/control_request"
+        app:layout_constraintTop_toBottomOf="@id/btn_cast_stop"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintWidth_percent="0.8"/>

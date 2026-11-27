@@ -50,7 +50,8 @@ int main(int argc, char **argv)
     std::signal(SIGFPE, crash_handler);
     std::signal(SIGILL, crash_handler);
 
-    qputenv("QT_QPA_PLATFORM", "offscreen");
+    if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
+        qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication app(argc, argv);
     ::testing::InitGoogleTest(&argc, argv);
     int result = RUN_ALL_TESTS();

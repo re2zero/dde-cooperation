@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2024 UnionTech Software Technology Co., Ltd.
+// SPDX-FileCopyrightText: 2024 - 2026 UnionTech Software Technology Co., Ltd.
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -56,6 +56,10 @@ void SessionManager::setJavaCallback(CallBackHandler cb)
 
 void SessionManager::setSessionExtCallback(ExtenMessageHandler cb) {
     _session_worker->setExtMessageHandler(cb);
+}
+
+void SessionManager::setTunnelMessageHandler(std::function<void(int, const std::string &)> cb) {
+    _session_worker->setTunnelMessageHandler(std::move(cb));
 }
 
 void SessionManager::updatePin(const std::string &code) {
@@ -197,6 +201,11 @@ void SessionManager::sendRpcRequest(const std::string &ip, int type, const std::
     request.json_msg = reqJson;
 
     _session_worker->sendAsyncRequest(ip, request);
+}
+
+bool SessionManager::sendTunnelMessage(const std::string &ip, int mask,
+                                       const std::string &payload) {
+    return _session_worker->sendTunnelMessage(ip, mask, payload);
 }
 
 void SessionManager::handleTransData(const std::string &endpoint, const std::vector<std::string> &nameVector) {
