@@ -255,3 +255,44 @@
   - `MainService.hasVncClient` 统计所有 VNC 客户端，多客户端场景 B6 收口。
 - 门禁：G1/G2 不变；G3 仍 pending（真机性能 B6）。
 - 下一棒：B5 完成；B6 硬化（真实 GUI 复测、心跳、性能/打包、设置入口）。
+
+## 2026-11-28 — B6 交接（硬化）
+
+- 分支 `feature/phone-control-pc`，代码提交 `e0ca76ad`；认领 `6da7e49e`。
+- 实现：
+  - PC：会话 `PINGOUT`/断连即主动停 shadow 与隧道，消除 FreeRDP 传输超时前
+    约 39 s 的旧客户端滞留；shadow 端口按序重试最多 8 个（仅绑定失败可重试），
+    stop 后保留 200 ms grace；隧道消息按会话 `real_ip` 绑定，删除“唯一已连接
+    client”回退；206 密码/指纹与登录 `auth` 日志脱敏、不再打印 PIN；
+    `shadow.key` chmod 0600。
+  - Android：`VncViewer::start()` 连接失败重试 5 次/200 ms；JNI 图形回调对
+    `context/gdi/primary_buffer` 判空，Java 侧 `connected`/session 代际守卫；
+    `MainService.vncClientCount()` + 切回基线，只认新增投屏客户端；控制中禁用
+    控制按钮；ASK_QUIET 空响应重连。
+  - 设置-通用新增“允许手机控制”开关与说明（zh_CN）；根 CMake 在 `DOTEST` 下
+    `enable_testing()`，`tests/` 目标注册进 CTest。
+- 验证：
+  - `manager_tests` 126/126（含 `SessionProtoRedaction` 2、`TunnelManagerTest` 8）；
+    `coop_tests` 632 项 623 通过/9 跳过/0 失败；真实 shadow 套件 9/9；
+    `ctest -R 'manager_tests|coop_tests'` 2/2；Android JVM 25/25。
+  - 真实 PC GUI + 真实投屏窗口 20 次切换（1.5 s 节拍）：`CYCLES_DONE 20`、
+    21 次 `onClientConnected`、20 次 206 全字段 `flag=30`；首轮人工允许后无
+    投屏/控制确认框；第 2–20 轮 205→CONTROLLING 497–655 ms、207→CAST
+    421–469 ms；无崩溃/ANR/重复 controlId/残留流。
+  - 1080p 30 min：28 点，PC CPU 17.18–18.00%（mean ~17.6%），PC RSS
+    208,156→210,076 KB（+1.9 MB），手机 PSS 214,598–216,640 KB，单隧道、
+    shadow 仅 127.0.0.1:33900。
+  - 1440p shadow 直连：静态 95.65%、1280×720 局部变化 159.33%、RSS
+    146,560→147,604 KB。
+  - 失败注入：PC 拒绝/确认超时 E2E；隧道/RDP 失败单测；E-16 双端 kill 实测。
+  - 安全：SEC-01..12 单测/现场；中文控制确认框与设置项现场截图确认；
+    `debian/control` 增加 `freerdp3-dev`，`ldd` 确认 shadow/winpr 运行时库。
+- 已知限制：
+  - 600 ms 极限切回节拍仍可触发 droidvnc-ng 旧客户端断开回调滞后（10 s
+    `cast resume timed out`）；1.5 s 节拍 20/20 通过，正常人工间隔不受影响；
+    B7 真机复核并改为 VNC 帧/客户端事件双条件。
+  - 1440p shadow 静态 95.65% 含建连首帧、余量偏小（Xvfb XDamage=0）；
+    真机 1440p、H.264/MediaCodec、中文软键盘、输入延迟、30 min 1440p 留 B7。
+  - CI 外部 workflow 仍未执行 `ctest`；未跑完整 `dpkg-buildpackage`。
+- 门禁：G3 条件通过（1080p E2E + 1440p shadow 基准）；G4 go。
+- 下一棒：B7 ready（QA/发布）。

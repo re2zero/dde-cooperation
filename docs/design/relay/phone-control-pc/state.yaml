@@ -1,15 +1,15 @@
 project: phone-control-pc
 protocol_version: 1
-updated_at: "2026-11-28T01:37:05+08:00"
-current_baton: B6
-status: in_progress
+updated_at: "2026-11-28T05:22:00+08:00"
+current_baton: B7
+status: ready
 owner: zcode-main
 integration_branch: feature/phone-control-pc
 base_branch: master
 base_commit: 3531278d466e4d552eb0f814e38bb8a17fa2d836
 started_at: "2026-11-28T01:37:05+08:00"
-last_commit: 260a0f27
-last_good_commit: 260a0f27
+last_commit: e0ca76ad
+last_good_commit: e0ca76ad
 
 review:
   spec_version: 1
@@ -37,7 +37,7 @@ scope:
 gates:
   G1_embed_or_helper: decided_in_process
   G2_tunnel_or_direct: decided_tunnel
-  G3_1080p_1440p_performance: pending
+  G3_1080p_1440p_performance: "conditional: 1080p E2E/30 min + 1440p shadow benchmark pass; real-device 1440p/H.264/input latency deferred to B7"
   G4_go_no_go: go
 
 batons:
@@ -83,7 +83,7 @@ batons:
     acceptance: "1080p/1440p 隧道端到端；流断开 0.86 s 重连；1080p/1440p 各 30 min；断网 <1 s 清理；切回 207"
   B5:
     title: 切换联调
-    status: ready
+    status: done
     owner: zcode-main
     branch: feature/phone-control-pc
     depends_on: [B2, B3, B4, RQ5]
@@ -93,13 +93,14 @@ batons:
     acceptance: "20 次切换（模拟器 E2E 20/20、JVM 20 循环）；无重复授权；失败回退单测；时序图 b5-switch-timing.md；真实 VNC 窗口复测留 B6"
   B6:
     title: 硬化
-    status: in_progress
+    status: done
     owner: zcode-main
     branch: feature/phone-control-pc
     depends_on: [B5]
     started_at: "2026-11-28T01:37:05+08:00"
-    deliverable: 性能/安全/打包报告
-    acceptance: 验收指标全过
+    last_commit: e0ca76ad
+    deliverable: 性能/安全/打包报告（docs/design/relay/phone-control-pc/b6-hardening-report.md）
+    acceptance: "真实 GUI 20 次切换、1080p 30 min、1440p shadow 基准、SEC-01..12、打包依赖通过；G3 条件通过（真机 1440p/H.264/中文输入留 B7）"
   B7:
     title: QA/发布
     status: pending
@@ -135,7 +136,7 @@ tests:
     - "cd $HOME/tmp/dde-cooperation/rq2/shadow_launcher && DISPLAY=:98 QT_QPA_PLATFORM=xcb LD_LIBRARY_PATH=$HOME/tmp/dde-cooperation/rq1/sysroot/usr/lib/x86_64-linux-gnu ./launcher 1920 1080 30"
     - "adb -s emulator-5556 shell am start -n com.deepin.assistant.debug/com.deepin.assistant.debug.ControlE2EActivity --es pc_ip 10.0.2.2 --ei pc_port 51598 --es pin 515616 --es self_ip 127.0.0.1 --ei cycles 20 --ei delay_ms 1500"
     - "模拟断网：adb -s emulator-5556 shell cmd connectivity airplane-mode enable|disable"
-  results: "PC：B5 构建 coop_tests 628 项 621 通过/7 跳过/0 失败（新增 201 暂存/取消/超时与 ASK_QUIET 判定）。Android：:app:assembleDebug 通过；ControlSessionControllerTest 24/24，含 20 次循环（pause/resume 各 20、205 首轮 10 后续 12、201 全 12）。B5 E2E（android-30 模拟器 1080p + Xvfb :98 harness）：205/206/207/201 各 20 次；201 flag 全 12；CYCLES_DONE 20；205→CONTROLLING 700–1319 ms（mean 770），207→CAST 775–804 ms（mean 788，含 750 ms 模拟 VNC 重连）；无 ANR/崩溃/重复 controlId/残留流。B4 隧道 1080p/1440p 与 soak 记录见上。"
+  results: "PC：B5 构建 coop_tests 628 项 621 通过/7 跳过/0 失败（新增 201 暂存/取消/超时与 ASK_QUIET 判定）。Android：:app:assembleDebug 通过；ControlSessionControllerTest 24/24，含 20 次循环（pause/resume 各 20、205 首轮 10 后续 12、201 全 12）。B5 E2E（android-30 模拟器 1080p + Xvfb :98 harness）：205/206/207/201 各 20 次；201 flag 全 12；CYCLES_DONE 20；205→CONTROLLING 700–1319 ms（mean 770），207→CAST 775–804 ms（mean 788，含 750 ms 模拟 VNC 重连）；无 ANR/崩溃/重复 controlId/残留流。B4 隧道 1080p/1440p 与 soak 记录见上。B6：manager_tests 126/126（含 SessionProtoRedaction 2、TunnelManagerTest 8）；coop_tests 632 项 623 通过/9 跳过/0 失败；真实 shadow 套件 9/9；ctest -R 'manager_tests|coop_tests' 2/2；Android JVM 25/25；真实 PC GUI + 投屏窗口 20 次切换（1.5 s 节拍）CYCLES_DONE 20，第 2–20 轮 205→CONTROLLING 497–655 ms、207→CAST 421–469 ms；1080p 30 min CPU 17.18–18.00%（mean ~17.6%）、PC RSS +1.9 MB；1440p shadow 静态 95.65%、局部变化 159.33%、RSS 146,560→147,604 KB。"
 
 measurements:
   - id: RQ1
@@ -209,35 +210,43 @@ measurements:
     errors: "0 ANR/崩溃；无重复 controlId；无残留隧道流"
     note: "harness 无真实投屏窗口；切回完成由 debug driver 模拟 onCastClientConnected，真实 GUI 复测留 B6"
 
+  - id: B6
+    date: "2026-11-28"
+    environment: "i7-10700/16 threads；Xvfb :96 1920×1080；android-30 x86_64 模拟器（KVM，软件解码）；真实 PC GUI + droidvnc-ng 投屏窗口；Xvfb :94 2560×1440 shadow 直连基准"
+    soak_1080p_30min: "28 次采样；PC CPU 17.18–18.00%（mean ~17.6%）；PC RSS 208,156→210,076 KB（+1.9 MB）；手机 PSS 214,598–216,640 KB；单隧道、shadow 仅 127.0.0.1:33900；无断流/崩溃"
+    shadow_1440p_static_cpu_pct: 95.65
+    shadow_1440p_change_cpu_pct: 159.33
+    shadow_1440p_rss_kb: "146,560→147,604"
+    real_gui_cycles: 20
+    cycle_205_to_controlling_ms: "497–655（第 2–20 轮）"
+    cycle_207_to_cast_ms: "421–469（第 2–20 轮）"
+    auth: "首轮人工允许 1 次；后续 19 轮无投屏/控制确认框；21 次 onClientConnected"
+    errors: "0 崩溃/ANR/重复 controlId/残留流；600 ms 极限节拍仍可复现一次 droidvnc-ng 重连竞争（见 known_issues）"
+    note: "1440p 为 shadow+xfreerdp3 直连，不含手机解码/隧道；真机 1440p/H.264/输入延迟留 B7"
 known_issues:
-  - "G1 采用进程内嵌；每客户端会话 RSS 增长约 5-6 MB，若 B6 不可接受则切 helper 进程，接口不变"
-  - "shadow_server_stop 会等待已连接客户端退出；PC 断开时先 broadcast quit，最坏停止时间需 B6 真机复核，helper 可兜底"
-  - "enable_phone_control 配置键已实现，但设置界面入口未加；B6 补 UI"
+  - "G1 采用进程内嵌；1080p 30 min 控制 PC RSS +1.9 MB，当前可接受，暂不切 helper 进程"
+  - "600 ms 极限切回节拍可复现 droidvnc-ng 旧客户端断开回调滞后：新 VNC 连接已建立但 onClientConnected 未触发，手机 10 s 报 cast resume timed out；1.5 s 节拍 20/20 通过（正常人工间隔远大于此），B7 真机复核并改为 VNC 帧/客户端事件双条件"
+  - "1440p shadow 静态 95.65% 含建连首帧、余量偏小（Xvfb XDamage=0 持续轮询）；真机 1440p 需复核 PF-03"
+  - "真机 1440p、H.264/MediaCodec、中文软键盘、输入延迟、30 min 1440p 未测（模拟器无真实编码器/高速摄像）"
+  - "CI 已 enable_testing 并入库 tunnel/manager 测试，本地 ctest 可用；外部 GitHub reusable workflow 仍未执行 ctest，需平台侧加一步"
+  - "未执行完整 dpkg-buildpackage（本机缺全部 Build-Depends）；B7 打包机验证"
   - "205 的 JSON 损坏时会话层回空响应，手机无法与旧 PC 区分，只能判 UNSUPPORTED"
   - "selfIp 校验依赖 APPLY_SCAN_CONNECT/APPLY_SHARE 记录的 confirmTargetAddress；NAT/地址不一致会 206 PROTOCOL_ERROR"
-  - "FreeRDP shadow 端口先探测后绑定；竞争窗口失败返回 CONTROL_INTERNAL，B6 可补逐端口重试"
   - "FreeRDP-Shadow_FOUND 含连字符，CMake 用 if(TARGET freerdp-shadow)；Debian 包还需 FreeRDP_INCLUDE_DIR/WinPR_INCLUDE_DIR"
   - "FreeRDP 3.x 默认 NetworkAutoDetect=true 会强制 DeviceRedirection，WITH_CHANNELS=OFF 时 dlopen librdpdr-client.so 失败；构建必须 WITH_CHANNELS=ON（rdpdr 静态链接）"
   - "证书固定必须每次连接清空 FreeRDP known_hosts（android_reset_certificate_store），否则已信任证书会绕过 OnVerifyCertificateEx 回调"
   - "aFreeRDP 触摸映射：手指 buttonState=0 需按左键；鼠标事件必须带 PTR_FLAGS_MOVE，否则 shadow 不移动光标（已修）"
-  - "完整断网：手机 ConnectivityManager.onLost 立即清理，但 PC 无会话/tunnel 心跳，shadow 依赖 FreeRDP 传输超时（实测约 39 s）释放旧客户端；期间重新 205 会 connection limit[1] 失败；会话层不自动重连，恢复后需重新发起 205（B6）"
-  - "B4 30 min 内 PC launcher RSS 缓慢上升（1080p +11.4 MB，1440p +8.7 MB，约 0.3–0.4 MB/min），手机 app PSS 平稳；疑 FreeRDP/Qt 堆，B6 复核"
-  - "隧道 host 协议测试为临时 harness，未入库；B6 建议加 native test target 并入 CI"
   - "picojson PICOJSON_USE_INT64 必须在 libcooperation.so 所有 TU 一致，否则 1101 的 stream 字段解析失败"
-  - "sendTunnelMessage 在目标 IP 不匹配时回退到唯一已连接 client（模拟器 NAT）；多设备同时连接可能串话，B6 应改为按 session 绑定"
-  - "TunnelManager::startLocalForward 在调用线程同步等待最多 2 s（通常 <10 ms），B6 可改异步"
   - "SecureConfig 证书目录依赖 JNI setCacheDir；未设置时回退 TMPDIR//data/local/tmp，仅调试可用"
-  - "MediaCodec 运行路径未触发（B2 shadow 用 RemoteFX、H.264 关闭）；B6 真机验 H.264"
-  - "B5 E2E harness 没有真实投屏窗口/VNC 客户端：切回完成由 debug driver 模拟 onCastClientConnected；PhoneHelper 的 ASK_QUIET 免确认仅纯函数单测覆盖，B6 用真实 PC GUI + 投屏窗口复测"
-  - "切回 10 s 超时路径与失败回退仅在 JVM/PC 单测覆盖，未做 E2E 故障注入（B6）"
-  - "MainService.hasVncClient 统计所有 VNC 客户端，不区分来源；多客户端场景 B6 收口"
-  - "软键盘仅验证英文 IME 提交；中文输入/剪贴板/音频/多屏/4K/Wayland 不在本期范围"
-  - "模拟器无真机 30 min/输入延迟数据；G3 性能门禁仍 pending"
+  - "MediaCodec 运行路径未触发（shadow 走 RemoteFX、H.264 关闭）；B7 真机验"
+  - "隧道单 peer/单服务；控制 + 文件传输并发（T-08）B6 未复测"
+  - "多显示器/4K/Wayland/剪贴板/音频/公网不在本期范围"
+  - "PhoneHelperNotify DTK 用例在 Xvfb/X11 测试宿主会崩（平台插件），需 QT_QPA_PLATFORM=offscreen；产品 GUI 不受影响"
 
 next_actions:
-  - "B6：真实 PC GUI + 真实投屏窗口复测 20 次切换与 ASK_QUIET 免确认；补失败注入（PC 拒绝/隧道失败/RDP 失败）"
-  - "B6：PC 侧补会话/tunnel 心跳或断网主动 stop，缩短 shadow 旧客户端 39 s 释放窗口"
-  - "B6：真机 1080p/1440p 性能、输入延迟、H.264/MediaCodec、RSS/停止时间、打包依赖；设置入口；隧道 native 测试入 CI"
-  - "B6：控制按钮按投屏状态禁用；软键盘中文；真机证书固定与重连复测"
+  - "B7：真机 1080p/1440p 复跑 PF-01–PF-09、A-09 中文输入、H.264/MediaCodec、证书固定/重连与 30 min"
+  - "B7：打包机跑一次 dpkg-buildpackage；CI 增加 ctest 步骤"
+  - "B7：切回等待改为 VNC 帧/客户端事件双条件，消除 600 ms 节拍竞争；复测 T-08 并发"
+  - "B7：汇总 G3/G4 结论，出发布包与文档"
 
 blockers: []
