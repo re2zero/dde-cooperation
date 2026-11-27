@@ -83,10 +83,11 @@ Java_com_deepin_cooperation_JniCooperation_scanConnect(JNIEnv *env, jobject thiz
 
 extern "C"
 JNIEXPORT void JNICALL
-Java_com_deepin_cooperation_JniCooperation_sendProjection(JNIEnv *env, jobject thiz,
-                                                          jstring nice_name, jint vnc_port) {
+Java_com_deepin_cooperation_JniCooperation_sendProjectionWithFlag(JNIEnv *env, jobject thiz,
+                                                                  jstring nice_name, jint vnc_port,
+                                                                  jint flag) {
     std::string nickName = jstringToString(env, nice_name);
-    SessionHelper::getInstance().requestProjection(nickName, vnc_port);
+    SessionHelper::getInstance().requestProjection(nickName, vnc_port, flag);
 }
 extern "C"
 JNIEXPORT void JNICALL

@@ -60,6 +60,11 @@ class HomeFragment : TitleBarFragment<HomeActivity>() {
                 Log.w(TAG, "control error: $error at $stage")
                 toast(getString(R.string.control_failed, error))
             }
+
+            override fun onCastResumeFailed() {
+                Log.w(TAG, "cast resume timed out")
+                toast(getString(R.string.control_cast_resume_failed))
+            }
         })
 
         activity?.let {

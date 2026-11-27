@@ -30,6 +30,7 @@ namespace {
 constexpr int kConfirmTimeoutMs = 60 * 1000;
 constexpr int kClientConnectTimeoutMs = 5 * 1000;
 constexpr int kReconnectTimeoutMs = 10 * 1000;
+constexpr int kProjectionStashTimeoutMs = 5 * 1000;
 
 QString randomHex(int bytes)
 {
@@ -58,6 +59,7 @@ PhoneControlManager::~PhoneControlManager()
     stopTimer(confirmTimer_);
     stopTimer(clientTimer_);
     stopTimer(reconnectTimer_);
+    stopTimer(projectionTimer_);
     closeConfirm();
     closeStatus();
     if (server_)
@@ -402,6 +404,7 @@ void PhoneControlManager::stopControl(bool notifyPeer, const QString &reason,
 
 void PhoneControlManager::resetToIdle()
 {
+    const bool wasControl = state_ != State::Idle && state_ != State::Casting;
     controlId_.clear();
     peerIp_.clear();
     deviceName_.clear();
@@ -410,6 +413,8 @@ void PhoneControlManager::resetToIdle()
     expiresAt_ = 0;
     resultSent_ = false;
     state_ = casting_ ? State::Casting : State::Idle;
+    if (wasControl && projectionPending_)
+        flushProjection();
 }
 
 void PhoneControlManager::sendResult(bool accept, ControlError error, const QString &detail)
@@ -503,10 +508,100 @@ void PhoneControlManager::onControlCanceled(const QString &peerIp, const QByteAr
 void PhoneControlManager::onPeerDisconnected(const QString &peerIp)
 {
     Q_UNUSED(peerIp)
+    // The session is gone: a stashed 201 can no longer be served.
+    clearProjection();
     stopControl(false, QString(), CONTROL_SESSION_LOST, QStringLiteral("active"));
     grantedInSession_ = false;
     casting_ = false;
     state_ = State::Idle;
+}
+
+void PhoneControlManager::onProjectionRequest(const QString &selfIp, int flag)
+{
+    switch (state_) {
+    case State::Controlling:
+    case State::ReconnectWait:
+        // The phone is switching back. Its 207/208 may still be queued behind
+        // this 201, so wait for the control teardown before opening the cast
+        // window (state-machine.md 3.1, at most 5 s).
+        stashProjection(selfIp, flag);
+        DLOG << "phone control: 201 deferred until control stops";
+        return;
+    case State::Pending:
+    case State::Starting: {
+        // A cast request before the RDP client is up means the phone gave up
+        // control: answer 208 CANCELED, clean up, then process the 201.
+        const QString stage = state_ == State::Pending ? QStringLiteral("apply")
+                                                       : QStringLiteral("starting");
+        stashProjection(selfIp, flag);
+        stopControl(true, QString(), CONTROL_CANCELED, stage);
+        return;
+    }
+    case State::Stopping:
+        stashProjection(selfIp, flag);
+        return;
+    case State::Idle:
+    case State::Casting:
+        break;
+    }
+
+    Q_EMIT projectionRequestReady(flag, selfIp);
+}
+
+void PhoneControlManager::stashProjection(const QString &selfIp, int flag)
+{
+    projectionPending_ = true;
+    projectionSelfIp_ = selfIp;
+    projectionFlag_ = flag;
+
+    // Keep the budget measured from the first 201; a retransmission must not
+    // extend the window indefinitely.
+    if (projectionTimer_)
+        return;
+
+    int timeout = kProjectionStashTimeoutMs;
+    bool ok = false;
+    const int override = qEnvironmentVariableIntValue("COO_CONTROL_PROJECTION_STASH_MS", &ok);
+    if (ok && override > 0)
+        timeout = override;
+
+    projectionTimer_ = new QTimer(this);
+    projectionTimer_->setSingleShot(true);
+    connect(projectionTimer_, &QTimer::timeout, this, [this] {
+        if (!projectionPending_)
+            return;
+        if (state_ == State::Controlling || state_ == State::ReconnectWait) {
+            // No 207/208 arrived: drop control locally so reopening the cast
+            // window cannot create a mirror loop.
+            WLOG << "phone control: 201 stash timed out, stopping control";
+            stopControl(false, QString(), CONTROL_CANCELED, QStringLiteral("active"));
+        } else if (state_ == State::Stopping) {
+            flushProjection();
+        }
+    });
+    projectionTimer_->start(timeout);
+}
+
+void PhoneControlManager::flushProjection()
+{
+    if (!projectionPending_)
+        return;
+
+    projectionPending_ = false;
+    stopTimer(projectionTimer_);
+    const QString selfIp = projectionSelfIp_;
+    const int flag = projectionFlag_;
+    projectionSelfIp_.clear();
+    projectionFlag_ = 10;
+    Q_EMIT projectionRequestReady(flag, selfIp);
+}
+
+void PhoneControlManager::clearProjection()
+{
+    projectionPending_ = false;
+    projectionSelfIp_.clear();
+    projectionFlag_ = 10;
+    stopTimer(projectionTimer_);
 }
 
 void PhoneControlManager::handleServerClientConnected(const QString &username)

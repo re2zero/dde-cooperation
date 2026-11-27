@@ -31,7 +31,7 @@ public:
 
     // projection request
     void requestConnect(const std::string &resolution);
-    void requestProjection(const std::string &myNick, int vncPort);
+    void requestProjection(const std::string &myNick, int vncPort, int flag);
     void requestStopProjection(const std::string &myNick);
 
     // phone-control-PC request (205-208)

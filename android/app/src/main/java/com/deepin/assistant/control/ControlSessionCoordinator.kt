@@ -35,6 +35,7 @@ enum class ControlState {
     CONTROLLING,
     RECONNECT_WAIT,
     STOPPING,
+    CAST_RESUMING,
 }
 
 object ControlError {
@@ -196,6 +197,9 @@ class ControlSessionController(
     private val launcher: Launcher,
     private val scheduler: Scheduler,
     private val tunnelPort: (String) -> Int = { 0 },
+    // Whether the PC's VNC client is currently connected. After a control
+    // session the window is closed, so switch-back waits for it to return.
+    private val castClientActive: () -> Boolean = { false },
     // expiresAt is Unix epoch milliseconds (see protocol.md).
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
@@ -204,7 +208,7 @@ class ControlSessionController(
         fun requestControl(controlId: String, flag: Int): Boolean
         fun stopControl(controlId: String, reason: String)
         fun cancelControl(controlId: String, error: Int, stage: String)
-        fun sendProjection(deviceName: String, vncPort: Int)
+        fun sendProjection(deviceName: String, vncPort: Int, flag: Int)
         fun startTunnelForward(service: String): Int
         fun stopTunnelForward(service: String)
         fun disconnectRemote()
@@ -228,6 +232,8 @@ class ControlSessionController(
     interface Listener {
         fun onStateChanged(state: ControlState)
         fun onError(error: Int, stage: String)
+        // Cast did not come back within the 10 s switch-back window.
+        fun onCastResumeFailed() {}
     }
 
     var listener: Listener? = null
@@ -242,16 +248,22 @@ class ControlSessionController(
     private var wasCasting = false
     private var capturePaused = false
     private var tunnelStarted = false
+    // Set once the PC accepts a 206 in this session; later 205s use ASK_QUIET.
+    private var controlGrantedInSession = false
 
     private companion object {
         const val TAG = "ControlSession"
         const val TIMER_RESULT = "result"
         const val TIMER_CONNECT = "connect"
         const val TIMER_RECONNECT = "reconnect"
+        const val TIMER_CAST = "cast"
         const val RESULT_TIMEOUT_MS = 60_000L
         const val CONNECT_TIMEOUT_MS = 5_000L
         const val RECONNECT_WINDOW_MS = 10_000L
+        const val CAST_RESUME_TIMEOUT_MS = 10_000L
         const val VNC_PORT = 5900
+        const val ASK_NEEDCONFIRM = 10
+        const val ASK_QUIET = 12
 
         // Wire masks; kept local so JVM unit tests never load the JNI class.
         const val RPC_APPLY_CONTROL = 205
@@ -279,7 +291,11 @@ class ControlSessionController(
         this.wasCasting = wasCasting
         setState(ControlState.PENDING)
 
-        if (!jni.requestControl(id, 10)) { // ASK_NEEDCONFIRM
+        // D9: the first control in a session asks for confirmation; after the
+        // PC granted one, ASK_QUIET skips the dialog.
+        val flag = if (controlGrantedInSession) ASK_QUIET else ASK_NEEDCONFIRM
+        Log.i(TAG, "request 205 controlId=$id flag=$flag casting=$wasCasting")
+        if (!jni.requestControl(id, flag)) {
             fail(ControlError.UNSUPPORTED, ControlStage.APPLY)
             return false
         }
@@ -341,8 +357,17 @@ class ControlSessionController(
 
     fun switchBackToCast() {
         val id = controlId ?: return
-        if (state == ControlState.IDLE || state == ControlState.STOPPING) return
+        if (state == ControlState.IDLE || state == ControlState.STOPPING ||
+            state == ControlState.CAST_RESUMING
+        ) {
+            return
+        }
 
+        // The PC closes its cast window when the RDP client connects, so a
+        // switch-back from Controlling/ReconnectWait must wait for the VNC
+        // client to reconnect before declaring the cast resumed.
+        val waitForCast = state == ControlState.CONTROLLING ||
+            state == ControlState.RECONNECT_WAIT
         scheduler.cancel(TIMER_RESULT)
         scheduler.cancel(TIMER_CONNECT)
         scheduler.cancel(TIMER_RECONNECT)
@@ -351,9 +376,8 @@ class ControlSessionController(
         jni.stopControl(id, ControlReason.SWITCH_BACK)
         launcher.finishRdp()
         stopTunnelIfNeeded()
-        resumeCaptureIfNeeded()
         controlId = null
-        setState(if (wasCasting) ControlState.CAST else ControlState.IDLE)
+        finishStopping(waitForCast)
     }
 
     /**
@@ -366,7 +390,9 @@ class ControlSessionController(
         when (state) {
             ControlState.PENDING, ControlState.STARTING, ControlState.CONTROLLING,
             ControlState.RECONNECT_WAIT ->
-                fail(ControlError.SESSION_LOST, stage, sendCancel = false)
+                // The session is gone, so no 201 can be delivered; resume
+                // local capture and drop the control state.
+                fail(ControlError.SESSION_LOST, stage, sendCancel = false, resumeCast = false)
             else -> return
         }
         jni.disconnectRemote()
@@ -376,10 +402,12 @@ class ControlSessionController(
         scheduler.cancel(TIMER_RESULT)
         scheduler.cancel(TIMER_CONNECT)
         scheduler.cancel(TIMER_RECONNECT)
+        scheduler.cancel(TIMER_CAST)
         launcher.finishRdp()
         stopTunnelIfNeeded()
-        resumeCaptureIfNeeded()
+        resumeCaptureOnly()
         controlId = null
+        controlGrantedInSession = false
         setState(ControlState.IDLE)
     }
 
@@ -447,6 +475,9 @@ class ControlSessionController(
             return
         }
 
+        // The PC granted control for this session: subsequent 205s may use
+        // ASK_QUIET even if this attempt fails later.
+        controlGrantedInSession = true
         scheduler.cancel(TIMER_RESULT)
         setState(ControlState.STARTING)
         capture.pause()
@@ -489,14 +520,15 @@ class ControlSessionController(
         if (state == ControlState.IDLE || state == ControlState.STOPPING) return
 
         // The PC ended the control session on its side; fall back to casting.
+        val waitForCast = state == ControlState.CONTROLLING ||
+            state == ControlState.RECONNECT_WAIT
         scheduler.cancel(TIMER_RESULT)
         scheduler.cancel(TIMER_CONNECT)
         scheduler.cancel(TIMER_RECONNECT)
         launcher.finishRdp()
         stopTunnelIfNeeded()
-        resumeCaptureIfNeeded()
         controlId = null
-        setState(if (wasCasting) ControlState.CAST else ControlState.IDLE)
+        finishStopping(waitForCast)
     }
 
     private fun onPeerCanceled(response: String) {
@@ -511,10 +543,17 @@ class ControlSessionController(
         fail(message.error, message.stage, sendCancel = false)
     }
 
-    private fun fail(error: Int, stage: String, sendCancel: Boolean = true) {
+    private fun fail(
+        error: Int,
+        stage: String,
+        sendCancel: Boolean = true,
+        resumeCast: Boolean = true,
+    ) {
         val id = controlId
         if (state == ControlState.IDLE || state == ControlState.STOPPING) return
 
+        val waitForCast = state == ControlState.CONTROLLING ||
+            state == ControlState.RECONNECT_WAIT
         scheduler.cancel(TIMER_RESULT)
         scheduler.cancel(TIMER_CONNECT)
         scheduler.cancel(TIMER_RECONNECT)
@@ -525,9 +564,15 @@ class ControlSessionController(
 
         launcher.finishRdp()
         stopTunnelIfNeeded()
-        resumeCaptureIfNeeded()
         controlId = null
-        setState(ControlState.IDLE)
+        if (resumeCast) {
+            // Failure fallback: the PC keeps (or reopens) the cast window and
+            // the phone returns to casting when it is back.
+            finishStopping(waitForCast)
+        } else {
+            resumeCaptureOnly()
+            setState(ControlState.IDLE)
+        }
         listener?.onError(error, stage)
     }
 
@@ -537,14 +582,51 @@ class ControlSessionController(
         jni.stopTunnelForward(ControlMessage.RDP_SERVICE)
     }
 
-    private fun resumeCaptureIfNeeded() {
+    private fun resumeCaptureOnly() {
         if (!capturePaused) return
         capturePaused = false
         capture.resume()
-        val name = deviceName
-        if (wasCasting && !name.isNullOrEmpty()) {
-            jni.sendProjection(name, VNC_PORT)
+    }
+
+    private fun finishStopping(waitForCast: Boolean) {
+        resumeCaptureOnly()
+        if (!wasCasting) {
+            setState(ControlState.IDLE)
+            return
         }
+
+        if (!waitForCast) {
+            // The PC never closed its cast window (control failed before the
+            // RDP client connected); resuming capture is enough.
+            setState(ControlState.CAST)
+            return
+        }
+
+        // Switch-back: the PC stopped control and must reopen the cast window.
+        // 201 ASK_QUIET skips its confirmation dialog (D10).
+        val name = deviceName
+        if (!name.isNullOrEmpty()) {
+            jni.sendProjection(name, VNC_PORT, ASK_QUIET)
+        }
+        if (castClientActive()) {
+            setState(ControlState.CAST)
+            return
+        }
+
+        setState(ControlState.CAST_RESUMING)
+        scheduler.postDelayed(TIMER_CAST, CAST_RESUME_TIMEOUT_MS) {
+            if (state == ControlState.CAST_RESUMING) {
+                setState(ControlState.IDLE)
+                listener?.onCastResumeFailed()
+            }
+        }
+    }
+
+    /** The PC's cast client reconnected; switch-back is complete. */
+    fun onCastClientConnected() {
+        if (state != ControlState.CAST_RESUMING) return
+        scheduler.cancel(TIMER_CAST)
+        setState(ControlState.CAST)
     }
 
     private fun setState(newState: ControlState) {
@@ -598,8 +680,8 @@ object ControlSessionCoordinator {
         override fun cancelControl(controlId: String, error: Int, stage: String) =
             bridge.cancelControl(controlId, error, stage)
 
-        override fun sendProjection(deviceName: String, vncPort: Int) =
-            bridge.sendProjection(deviceName, vncPort)
+        override fun sendProjection(deviceName: String, vncPort: Int, flag: Int) =
+            bridge.sendProjectionWithFlag(deviceName, vncPort, flag)
 
         override fun startTunnelForward(service: String): Int =
             bridge.startTunnelForward(service)
@@ -650,7 +732,7 @@ object ControlSessionCoordinator {
     private val controller =
         ControlSessionController(jni, capture, launcher, scheduler, tunnelPort = { service ->
             jni.startTunnelForward(service)
-        }).apply {
+        }, castClientActive = { MainService.hasVncClient() }).apply {
         listener = object : ControlSessionController.Listener {
             override fun onStateChanged(state: ControlState) {
                 externalListener?.onStateChanged(state)
@@ -659,6 +741,11 @@ object ControlSessionCoordinator {
             override fun onError(error: Int, stage: String) {
                 Log.w(TAG, "control error $error at $stage")
                 externalListener?.onError(error, stage)
+            }
+
+            override fun onCastResumeFailed() {
+                Log.w(TAG, "cast did not resume within the switch-back window")
+                externalListener?.onCastResumeFailed()
             }
         }
     }
@@ -705,9 +792,8 @@ object ControlSessionCoordinator {
 
     fun setCasting(casting: Boolean) = controller.setCasting(casting)
 
-    fun requestControl(deviceName: String): Boolean {
-        val casting = MainService.isServerActive()
-        return controller.requestControl(deviceName, casting)
+    fun requestControl(deviceName: String, wasCasting: Boolean = MainService.isServerActive()): Boolean {
+        return controller.requestControl(deviceName, wasCasting)
     }
 
     fun onRpcResult(type: Int, response: String) {
@@ -724,6 +810,12 @@ object ControlSessionCoordinator {
 
     fun switchBackToCast() {
         mainHandler.post { controller.switchBackToCast() }
+    }
+
+    // Called by MainService when the PC's cast client connects; only the
+    // switch-back wait reacts to it.
+    fun onCastClientConnected() {
+        mainHandler.post { controller.onCastClientConnected() }
     }
 
     fun onSessionDisconnected() {

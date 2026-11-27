@@ -280,9 +280,14 @@ NetworkUtilPrivate::NetworkUtilPrivate(NetworkUtil *qq)
             req.from_json(json_value);
             res.flag = DO_WAIT;
             *res_msg = res.as_json().serialize();
-            q->metaObject()->invokeMethod(PhoneHelper::instance(),
-                                          "onScreenMirroring",
-                                          Qt::QueuedConnection);
+            // 201 can arrive while a control session is still tearing down.
+            // The manager defers it until the control state is clean, then
+            // releases it to PhoneHelper (ASK_QUIET is handled there).
+            q->metaObject()->invokeMethod(control::PhoneControlManager::instance(),
+                                          "onProjectionRequest",
+                                          Qt::QueuedConnection,
+                                          Q_ARG(QString, QString::fromStdString(req.host)),
+                                          Q_ARG(int, static_cast<int>(req.flag)));
         }
             return true;
         case APPLY_PROJECTION_STOP: {

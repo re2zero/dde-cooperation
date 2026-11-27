@@ -25,7 +25,10 @@ class JniCooperation {
     external fun connectRemote(ip: String, port: Int, pin: String): Int
     external fun disconnectRemote()
     external fun scanConnect(width: Int, height: Int)
-    external fun sendProjection(niceName: String, vncPort: Int)
+    external fun sendProjectionWithFlag(niceName: String, vncPort: Int, flag: Int)
+    // 首次投屏保持 ASK_NEEDCONFIRM；控制切回投屏由协调器传 ASK_QUIET。
+    fun sendProjection(niceName: String, vncPort: Int) =
+        sendProjectionWithFlag(niceName, vncPort, ASK_NEEDCONFIRM)
     external fun stopProjection(niceName: String)
     external fun getStatus(): Int
 
@@ -51,6 +54,10 @@ class JniCooperation {
         const val RPC_APPLY_CONTROL_RESULT = 206
         const val RPC_APPLY_CONTROL_STOP = 207
         const val RPC_APPLY_CONTROL_CANCELED = 208
+
+        // ApplyFlag；201 首次投屏/二次控制用 10，切回投屏用 12。
+        const val ASK_NEEDCONFIRM = 10
+        const val ASK_QUIET = 12
 
         // android 自定义动作
         const val ACTION_PROJECTION_START = 51

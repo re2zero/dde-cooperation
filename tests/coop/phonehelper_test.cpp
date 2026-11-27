@@ -89,7 +89,18 @@ TEST(PhoneHelper, ResetScreenMirroringWindowNoWindowNoCrash)
 // ===== onScreenMirroring: 无 mobileInfo 早返回 =====
 TEST(PhoneHelper, OnScreenMirroringNoMobileInfoNoCrash)
 {
-    EXPECT_NO_FATAL_FAILURE(PhoneHelper::instance()->onScreenMirroring());
+    EXPECT_NO_FATAL_FAILURE(PhoneHelper::instance()->onScreenMirroring(10, QString()));
+}
+
+// ===== D10: ASK_QUIET 免确认判定 =====
+
+TEST(PhoneHelper, CastConfirmSkippedOnlyForAuthorizedSameDevice)
+{
+    EXPECT_TRUE(PhoneHelper::canSkipCastConfirm(12, true, "10.0.0.1", "10.0.0.1"));
+    EXPECT_FALSE(PhoneHelper::canSkipCastConfirm(10, true, "10.0.0.1", "10.0.0.1"));
+    EXPECT_FALSE(PhoneHelper::canSkipCastConfirm(12, false, "10.0.0.1", "10.0.0.1"));
+    EXPECT_FALSE(PhoneHelper::canSkipCastConfirm(12, true, "10.0.0.2", "10.0.0.1"));
+    EXPECT_FALSE(PhoneHelper::canSkipCastConfirm(12, true, QString(), "10.0.0.1"));
 }
 
 // ===== onDisconnect(nullptr): 清 mobileInfo + emit disconnectMobile =====
@@ -198,5 +209,5 @@ TEST(PhoneHelperNotify, OnScreenMirroringWithInfoNotConfirmed)
     auto info = makeDev("10.0.0.13", "phone", DeviceInfo::Connected);
     PhoneHelper::instance()->onConnect(info, 800, 600);
     autoRejectModal();
-    EXPECT_NO_FATAL_FAILURE(PhoneHelper::instance()->onScreenMirroring());
+    EXPECT_NO_FATAL_FAILURE(PhoneHelper::instance()->onScreenMirroring(10, QString()));
 }

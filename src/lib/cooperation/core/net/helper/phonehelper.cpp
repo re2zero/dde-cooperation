@@ -4,6 +4,7 @@
 
 #include "phonehelper.h"
 #include "utils/cooperationutil.h"
+#include "manager/sessionproto.h"
 #include "../cooconstrants.h"
 #include "../networkutil.h"
 #include "../control/phonecontrolmanager.h"
@@ -47,6 +48,10 @@ PhoneHelper::PhoneHelper(QObject *parent)
     // loop. The control manager emits this on the GUI thread.
     connect(PhoneControlManager::instance(), &PhoneControlManager::castWindowCloseRequested,
             this, &PhoneHelper::onScreenMirroringStop, Qt::QueuedConnection);
+    // 201 arrives only after the control manager has finished any active
+    // control session (it defers the request while the RDP client is up).
+    connect(PhoneControlManager::instance(), &PhoneControlManager::projectionRequestReady,
+            this, &PhoneHelper::onScreenMirroring, Qt::QueuedConnection);
 }
 
 PhoneHelper::~PhoneHelper()
@@ -87,30 +92,63 @@ void PhoneHelper::onConnect(const DeviceInfoPointer info, int w, int h)
     m_viewSize.setHeight(h);
 
     m_mobileInfo = info;
+    // A new phone session starts without a cast authorization.
+    m_castGrantedInSession = false;
     emit addMobileInfo(info);
     DLOG << "Emitted addMobileInfo signal";
 }
 
-void PhoneHelper::onScreenMirroring()
+void PhoneHelper::onScreenMirroring(int flag, const QString &selfIp)
 {
-    DLOG << "onScreenMirroring called";
-    //todo
+    DLOG << "onScreenMirroring called, flag:" << flag;
+    processProjection(flag, selfIp);
+}
+
+bool PhoneHelper::canSkipCastConfirm(int flag, bool grantedInSession,
+                                     const QString &selfIp, const QString &deviceIp)
+{
+    return flag == ASK_QUIET && grantedInSession
+            && !selfIp.isEmpty() && selfIp == deviceIp;
+}
+
+void PhoneHelper::processProjection(int flag, const QString &selfIp)
+{
     if (!m_mobileInfo) {
         DLOG << "No mobile info, returning";
         return;
     }
-    QString mes = QString(tr("“%1”apply to initiate screen casting")).arg(m_mobileInfo.data()->deviceName());
-    QStringList actions;
-    actions.append(tr("cancel"));
-    actions.append(tr("comfirm"));
 
-    DLOG << "Showing screen mirroring confirmation dialog";
-    int res = notifyMessage(mes, actions);
-    if (res != 1) {
-        DLOG << "Screen mirroring not confirmed, returning";
+    // A repeated 201 while the window is already open is idempotent; do not
+    // ask again or create a second window/client.
+    if (m_screenwindow) {
+        DLOG << "Screen mirroring already active, ignoring duplicate request";
+        PhoneControlManager::instance()->setCasting(true);
         return;
     }
 
+    const QString deviceIp = m_mobileInfo.data()->ipAddress();
+    // D10: only the same device, in the same session, after a previous
+    // authorization may skip the confirmation dialog. ASK_NEEDCONFIRM (10)
+    // always asks.
+    const bool quiet = canSkipCastConfirm(flag, m_castGrantedInSession, selfIp, deviceIp);
+
+    if (!quiet) {
+        QString mes = QString(tr("“%1”apply to initiate screen casting")).arg(m_mobileInfo.data()->deviceName());
+        QStringList actions;
+        actions.append(tr("cancel"));
+        actions.append(tr("comfirm"));
+
+        DLOG << "Showing screen mirroring confirmation dialog";
+        int res = notifyMessage(mes, actions);
+        if (res != 1) {
+            DLOG << "Screen mirroring not confirmed, returning";
+            return;
+        }
+    } else {
+        DLOG << "ASK_QUIET: casting already authorized in this session";
+    }
+
+    m_castGrantedInSession = true;
     DLOG << "Creating screen mirroring window";
     m_screenwindow = new ScreenMirroringWindow(m_mobileInfo.data()->deviceName());
     m_screenwindow->initSizebyView(m_viewSize);
@@ -140,6 +178,7 @@ void PhoneHelper::onScreenMirroringResize(int w, int h)
 void PhoneHelper::onDisconnect(const DeviceInfoPointer info)
 {
     PhoneControlManager::instance()->setCasting(false);
+    m_castGrantedInSession = false;
     if (!info) {
         DLOG << "Resetting mobile info";
         m_mobileInfo.reset();

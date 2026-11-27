@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2024 UnionTech Software Technology Co., Ltd.
+// SPDX-FileCopyrightText: 2024 - 2026 UnionTech Software Technology Co., Ltd.
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -30,10 +30,15 @@ public:
     void generateQRCode(const QString &ip, const QString &port, const QString &pin);
     void resetScreenMirroringWindow();
 
+    // D10: ASK_QUIET may skip the dialog only for the same device after the
+    // session already granted casting.
+    static bool canSkipCastConfirm(int flag, bool grantedInSession,
+                                   const QString &selfIp, const QString &deviceIp);
+
 public Q_SLOTS:
     void onConnect(const DeviceInfoPointer info, int w, int h);
     void onDisconnect(const DeviceInfoPointer info);
-    void onScreenMirroring();
+    void onScreenMirroring(int flag, const QString &selfIp);
     void onScreenMirroringStop();
     void onScreenMirroringResize(int w, int h);
 
@@ -45,10 +50,15 @@ Q_SIGNALS:
 private:
     explicit PhoneHelper(QObject *parent = nullptr);
     ~PhoneHelper();
+    void processProjection(int flag, const QString &selfIp);
+
     DeviceInfoPointer m_mobileInfo { nullptr };
     ScreenMirroringWindow *m_screenwindow { nullptr };
 
     bool isInNotify =false;
+    // 201 ASK_QUIET may skip the dialog only after this session already
+    // granted casting for the same device (D10).
+    bool m_castGrantedInSession { false };
 
     QSize m_viewSize;
 };

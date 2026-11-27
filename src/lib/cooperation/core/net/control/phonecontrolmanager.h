@@ -48,6 +48,10 @@ public Q_SLOTS:
     void onControlCanceled(const QString &peerIp, const QByteArray &json);
     void onPeerDisconnected(const QString &peerIp);
 
+    // 201 APPLY_PROJECTION: finish an active control before the cast window is
+    // reopened. The request is released through projectionRequestReady().
+    void onProjectionRequest(const QString &selfIp, int flag);
+
     void handleServerClientConnected(const QString &username);
     void handleServerClientDisconnected();
     void handleServerAuthFailed();
@@ -58,6 +62,7 @@ public Q_SLOTS:
 Q_SIGNALS:
     void sendMessage(const QString &target, int mask, const QString &json);
     void castWindowCloseRequested();
+    void projectionRequestReady(int flag, const QString &selfIp);
     void statusWindowShowRequested(const QString &deviceName);
     void statusWindowCloseRequested();
     void errorNotification(const QString &message);
@@ -89,6 +94,9 @@ private:
     void sendStop(const QString &reason);
     void showStatus();
     void closeStatus();
+    void stashProjection(const QString &selfIp, int flag);
+    void flushProjection();
+    void clearProjection();
     bool controlEnabled() const;
     QSize nativeScreenSize() const;
     bool tokenValid() const;
@@ -107,6 +115,11 @@ private:
     QString username_;
     QString password_;
     qint64 expiresAt_ { 0 };
+
+    bool projectionPending_ { false };
+    QString projectionSelfIp_;
+    int projectionFlag_ { 10 };
+    QTimer *projectionTimer_ { nullptr };
 
     RemoteControlServer *server_ { nullptr };
     ControlConfirmDialog *confirmDialog_ { nullptr };

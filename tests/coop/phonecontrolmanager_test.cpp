@@ -4,6 +4,7 @@
 
 #include "lib/cooperation/core/net/control/freerdpshadowserver.h"
 #include "lib/cooperation/core/net/control/phonecontrolmanager.h"
+#include "lib/cooperation/core/net/helper/phonehelper.h"
 #include "lib/cooperation/core/global_defines.h"
 #include "configs/settings/configmanager.h"
 
@@ -13,8 +14,10 @@
 #include <QJsonObject>
 #include <QSignalSpy>
 #include <QCoreApplication>
+#include <QTest>
 
 using namespace cooperation_core::control;
+using cooperation_core::PhoneHelper;
 
 namespace {
 
@@ -45,7 +48,12 @@ protected:
     {
         manager = PhoneControlManager::instance();
         manager->onPeerDisconnected(QString());
+        // projectionRequestReady is queued to PhoneHelper; a mobile left over
+        // from another test would open its modal confirmation dialog inside
+        // this suite's event loops.
+        PhoneHelper::instance()->onDisconnect(nullptr);
         qunsetenv("COO_CONTROL_AUTO_CONFIRM");
+        qunsetenv("COO_CONTROL_PROJECTION_STASH_MS");
         ConfigManager::instance()->setAppAttribute(
                 AppSettings::GenericGroup,
                 AppSettings::PhoneControlEnabled, true);
@@ -54,7 +62,9 @@ protected:
     void TearDown() override
     {
         manager->onPeerDisconnected(QString());
+        PhoneHelper::instance()->onDisconnect(nullptr);
         qunsetenv("COO_CONTROL_AUTO_CONFIRM");
+        qunsetenv("COO_CONTROL_PROJECTION_STASH_MS");
         ConfigManager::instance()->setAppAttribute(
                 AppSettings::GenericGroup,
                 AppSettings::PhoneControlEnabled, true);
@@ -250,4 +260,84 @@ TEST_F(PhoneControlManagerTest, LocalStopFromControllingResetsState)
     // was already cleared, but here it is still known.
     ASSERT_EQ(spy.count(), 1);
     EXPECT_EQ(spy.takeFirst().at(1).toInt(), APPLY_CONTROL_STOP);
+}
+
+TEST_F(PhoneControlManagerTest, ProjectionRequestImmediateWhenIdle)
+{
+    QSignalSpy ready(manager, &PhoneControlManager::projectionRequestReady);
+    manager->onProjectionRequest(QStringLiteral("192.168.1.23"), 10);
+
+    ASSERT_EQ(ready.count(), 1);
+    EXPECT_EQ(ready.first().at(0).toInt(), 10);
+    EXPECT_EQ(ready.first().at(1).toString(), QStringLiteral("192.168.1.23"));
+}
+
+TEST_F(PhoneControlManagerTest, ProjectionRequestWhileControllingWaitsFor207)
+{
+    manager->state_ = PhoneControlManager::State::Controlling;
+    manager->controlId_ = QString::fromLatin1(kId);
+    manager->peerIp_ = QStringLiteral("192.168.1.23");
+    QSignalSpy ready(manager, &PhoneControlManager::projectionRequestReady);
+
+    manager->onProjectionRequest(QStringLiteral("192.168.1.23"), 12);
+    EXPECT_EQ(ready.count(), 0);
+    EXPECT_EQ(manager->state_, PhoneControlManager::State::Controlling);
+
+    const QString stopJson = QStringLiteral(
+            "{\"v\":1,\"flag\":12,\"controlId\":\"%1\",\"reason\":\"switch_back\"}").arg(kId);
+    manager->onControlStop(QStringLiteral("192.168.1.23"), stopJson.toUtf8());
+
+    EXPECT_EQ(manager->state_, PhoneControlManager::State::Idle);
+    ASSERT_EQ(ready.count(), 1);
+    EXPECT_EQ(ready.first().at(0).toInt(), 12);
+    EXPECT_EQ(ready.first().at(1).toString(), QStringLiteral("192.168.1.23"));
+
+    // The stashed request is released exactly once.
+    manager->onControlStop(QStringLiteral("192.168.1.23"), stopJson.toUtf8());
+    EXPECT_EQ(ready.count(), 1);
+}
+
+TEST_F(PhoneControlManagerTest, ProjectionRequestWhileStartingCancelsControl)
+{
+    manager->state_ = PhoneControlManager::State::Starting;
+    manager->controlId_ = QString::fromLatin1(kId);
+    manager->peerIp_ = QStringLiteral("192.168.1.23");
+    QSignalSpy sent(manager, &PhoneControlManager::sendMessage);
+    QSignalSpy ready(manager, &PhoneControlManager::projectionRequestReady);
+
+    manager->onProjectionRequest(QStringLiteral("192.168.1.23"), 12);
+
+    EXPECT_EQ(manager->state_, PhoneControlManager::State::Idle);
+    ASSERT_EQ(sent.count(), 1);
+    const QList<QVariant> args = sent.takeFirst();
+    EXPECT_EQ(args.at(1).toInt(), APPLY_CONTROL_CANCELED);
+    const QJsonObject cancel = toJson(args.at(2).toString().toStdString());
+    EXPECT_EQ(cancel.value("error").toInt(), static_cast<int>(CONTROL_CANCELED));
+    EXPECT_EQ(cancel.value("stage").toString(), QStringLiteral("starting"));
+
+    ASSERT_EQ(ready.count(), 1);
+    EXPECT_EQ(ready.first().at(0).toInt(), 12);
+}
+
+TEST_F(PhoneControlManagerTest, ProjectionStashTimeoutStopsControlLocally)
+{
+    qputenv("COO_CONTROL_PROJECTION_STASH_MS", "20");
+    manager->state_ = PhoneControlManager::State::Controlling;
+    manager->controlId_ = QString::fromLatin1(kId);
+    manager->peerIp_ = QStringLiteral("192.168.1.23");
+    QSignalSpy sent(manager, &PhoneControlManager::sendMessage);
+    QSignalSpy ready(manager, &PhoneControlManager::projectionRequestReady);
+
+    manager->onProjectionRequest(QStringLiteral("192.168.1.23"), 12);
+    EXPECT_EQ(ready.count(), 0);
+
+    for (int i = 0; i < 20 && ready.isEmpty(); ++i)
+        QTest::qWait(10);
+
+    ASSERT_EQ(ready.count(), 1);
+    EXPECT_EQ(manager->state_, PhoneControlManager::State::Idle);
+    EXPECT_TRUE(manager->currentControlId().isEmpty());
+    // Local abandonment must not generate 207/208 on the wire.
+    EXPECT_TRUE(sent.isEmpty());
+    qunsetenv("COO_CONTROL_PROJECTION_STASH_MS");
 }

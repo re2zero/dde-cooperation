@@ -25,7 +25,7 @@ class ControlSessionControllerTest {
         val cancels = mutableListOf<Triple<String, Int, String>>()
         val tunnelStops = mutableListOf<String>()
         var disconnects = 0
-        var projections = 0
+        val projections = mutableListOf<Pair<Int, Int>>()
 
         override fun requestControl(controlId: String, flag: Int): Boolean {
             requests.add(controlId to flag)
@@ -40,8 +40,8 @@ class ControlSessionControllerTest {
             cancels.add(Triple(controlId, error, stage))
         }
 
-        override fun sendProjection(deviceName: String, vncPort: Int) {
-            projections++
+        override fun sendProjection(deviceName: String, vncPort: Int, flag: Int) {
+            projections.add(vncPort to flag)
         }
 
         override fun startTunnelForward(service: String): Int = 0
@@ -109,6 +109,7 @@ class ControlSessionControllerTest {
     private lateinit var scheduler: FakeScheduler
     private lateinit var controller: ControlSessionController
     private var lastStageError: Pair<Int, String>? = null
+    private var castResumeFailures = 0
 
     private val controlId = "12345678-1234-1234-1234-123456789abc"
     private val fingerprint = "sha256:" + "a".repeat(64)
@@ -120,12 +121,14 @@ class ControlSessionControllerTest {
         launcher = FakeLauncher()
         scheduler = FakeScheduler()
         lastStageError = null
+        castResumeFailures = 0
         controller = newController(clock = { NOW_MS })
     }
 
     private fun newController(
         clock: () -> Long,
         tunnelPort: (String) -> Int = { 33900 },
+        castClientActive: () -> Boolean = { false },
     ): ControlSessionController =
         ControlSessionController(
             jni = jni,
@@ -133,6 +136,7 @@ class ControlSessionControllerTest {
             launcher = launcher,
             scheduler = scheduler,
             tunnelPort = tunnelPort,
+            castClientActive = castClientActive,
             clock = clock,
             idGenerator = { controlId },
         ).also { controller ->
@@ -140,6 +144,10 @@ class ControlSessionControllerTest {
                 override fun onStateChanged(state: ControlState) = Unit
                 override fun onError(error: Int, stage: String) {
                     lastStageError = error to stage
+                }
+
+                override fun onCastResumeFailed() {
+                    castResumeFailures++
                 }
             }
         }
@@ -177,7 +185,7 @@ class ControlSessionControllerTest {
         assertTrue(controller.requestControl("phone", wasCasting = true))
         controller.onRpcResult(205, "")
 
-        assertEquals(ControlState.IDLE, controller.state)
+        assertEquals(ControlState.CAST, controller.state)
         assertEquals(ControlError.UNSUPPORTED, lastError())
         assertEquals(0, capture.pauses)
         assertEquals(0, jni.cancels.size)
@@ -224,7 +232,7 @@ class ControlSessionControllerTest {
                 """"password":"","certFingerprint":"","width":0,"height":0,"expiresAt":0}"""
         )
 
-        assertEquals(ControlState.IDLE, controller.state)
+        assertEquals(ControlState.CAST, controller.state)
         assertEquals(ControlError.REJECTED, lastError())
         assertEquals(0, jni.cancels.size)
         assertEquals(0, capture.pauses)
@@ -235,7 +243,7 @@ class ControlSessionControllerTest {
         startPending()
         controller.onRpcResult(206, acceptResult().replace(fingerprint, "sha256:deadbeef"))
 
-        assertEquals(ControlState.IDLE, controller.state)
+        assertEquals(ControlState.CAST, controller.state)
         assertEquals(ControlError.PROTOCOL_ERROR, lastError())
         assertEquals(1, jni.cancels.size)
         assertEquals("apply", jni.cancels.first().third)
@@ -247,7 +255,7 @@ class ControlSessionControllerTest {
         startPending()
         controller.onRpcResult(206, acceptResult())
 
-        assertEquals(ControlState.IDLE, controller.state)
+        assertEquals(ControlState.CAST, controller.state)
         assertEquals(ControlError.PROTOCOL_ERROR, lastError())
     }
 
@@ -262,7 +270,7 @@ class ControlSessionControllerTest {
     }
 
     @Test
-    fun switchBack_sends207AndResumesCasting() {
+    fun switchBack_sends207AndWaitsForCastClient() {
         startPending()
         controller.onRpcResult(206, acceptResult())
         controller.onRdpConnected(controlId)
@@ -271,10 +279,83 @@ class ControlSessionControllerTest {
 
         assertEquals(controlId to "switch_back", jni.stops.first())
         assertEquals(1, capture.resumes)
-        assertEquals(1, jni.projections)
+        assertEquals(listOf(5900 to 12), jni.projections)
         assertEquals(listOf("rdp"), jni.tunnelStops)
-        assertEquals(ControlState.CAST, controller.state)
+        assertEquals(ControlState.CAST_RESUMING, controller.state)
+        assertTrue(scheduler.has("cast"))
         assertNull(controller.controlId)
+
+        controller.onCastClientConnected()
+        assertEquals(ControlState.CAST, controller.state)
+        assertFalse(scheduler.has("cast"))
+        assertEquals(0, castResumeFailures)
+    }
+
+    @Test
+    fun switchBack_completesImmediatelyIfCastClientStillConnected() {
+        controller = newController(clock = { NOW_MS }, castClientActive = { true })
+        startPending()
+        controller.onRpcResult(206, acceptResult())
+        controller.onRdpConnected(controlId)
+
+        controller.switchBackToCast()
+
+        assertEquals(ControlState.CAST, controller.state)
+        assertEquals(listOf(5900 to 12), jni.projections)
+        assertFalse(scheduler.has("cast"))
+    }
+
+    @Test
+    fun switchBack_reportsFailureWhenCastDoesNotReturn() {
+        startPending()
+        controller.onRpcResult(206, acceptResult())
+        controller.onRdpConnected(controlId)
+
+        controller.switchBackToCast()
+        assertEquals(ControlState.CAST_RESUMING, controller.state)
+
+        scheduler.fire("cast")
+
+        assertEquals(ControlState.IDLE, controller.state)
+        assertEquals(1, castResumeFailures)
+    }
+
+    @Test
+    fun secondControlUsesAskQuietAfterFirstGrant() {
+        controller = newController(clock = { NOW_MS }, castClientActive = { true })
+        startPending()
+        controller.onRpcResult(206, acceptResult())
+        controller.onRdpConnected(controlId)
+        controller.switchBackToCast()
+        assertEquals(ControlState.CAST, controller.state)
+
+        assertTrue(controller.requestControl("phone", wasCasting = true))
+        assertEquals(listOf(controlId to 10, controlId to 12), jni.requests)
+    }
+
+    @Test
+    fun twentySwitchesKeepAuthorizationAndStateConsistent() {
+        controller = newController(clock = { NOW_MS }, castClientActive = { true })
+        repeat(20) {
+            assertTrue(controller.requestControl("phone", wasCasting = true))
+            controller.onRpcResult(205, """{"flag":20}""")
+            controller.onRpcResult(206, acceptResult())
+            controller.onRdpConnected(controlId)
+            assertEquals(ControlState.CONTROLLING, controller.state)
+
+            controller.switchBackToCast()
+            assertEquals(ControlState.CAST, controller.state)
+        }
+
+        // Capture is paused/resumed, never stopped/re-authorized; the PC grants
+        // control once and later 205s use ASK_QUIET.
+        assertEquals(20, capture.pauses)
+        assertEquals(20, capture.resumes)
+        assertEquals(20, jni.stops.size)
+        assertEquals(20, jni.projections.size)
+        assertTrue(jni.projections.all { it.second == 12 })
+        assertEquals(10, jni.requests.first().second)
+        assertTrue(jni.requests.drop(1).all { it.second == 12 })
     }
 
     @Test
@@ -289,11 +370,15 @@ class ControlSessionControllerTest {
 
         scheduler.fire("reconnect")
 
-        assertEquals(ControlState.IDLE, controller.state)
+        assertEquals(ControlState.CAST_RESUMING, controller.state)
         assertEquals(ControlError.SESSION_LOST, lastError())
         assertEquals("active", jni.cancels.last().third)
         assertEquals(1, capture.resumes)
         assertEquals(listOf("rdp"), jni.tunnelStops)
+        assertEquals(listOf(5900 to 12), jni.projections)
+
+        controller.onCastClientConnected()
+        assertEquals(ControlState.CAST, controller.state)
     }
 
     @Test
@@ -333,7 +418,7 @@ class ControlSessionControllerTest {
         startPending()
         controller.onRpcResult(206, acceptResult())
 
-        assertEquals(ControlState.IDLE, controller.state)
+        assertEquals(ControlState.CAST, controller.state)
         assertEquals(ControlError.TUNNEL_UNAVAILABLE, lastError())
         assertTrue(jni.tunnelStops.isEmpty())
         assertNull(launcher.launched)
@@ -350,9 +435,13 @@ class ControlSessionControllerTest {
             """{"v":1,"flag":12,"controlId":"$controlId","reason":"switch_back"}"""
         )
 
-        assertEquals(ControlState.CAST, controller.state)
+        assertEquals(ControlState.CAST_RESUMING, controller.state)
         assertEquals(1, capture.resumes)
         assertEquals(1, launcher.finished)
+        assertEquals(listOf(5900 to 12), jni.projections)
+
+        controller.onCastClientConnected()
+        assertEquals(ControlState.CAST, controller.state)
     }
 
     @Test
@@ -365,9 +454,12 @@ class ControlSessionControllerTest {
             """{"v":1,"flag":12,"controlId":"$controlId","error":12,"stage":"connecting"}"""
         )
 
-        assertEquals(ControlState.IDLE, controller.state)
+        // The RDP client never connected, so the PC kept its cast window and
+        // the phone can return to cast without a 201.
+        assertEquals(ControlState.CAST, controller.state)
         assertEquals(ControlError.SESSION_LOST, lastError())
         assertEquals(1, capture.resumes)
+        assertTrue(jni.projections.isEmpty())
     }
 
     private fun lastError(): Int = lastStageError?.first ?: -1

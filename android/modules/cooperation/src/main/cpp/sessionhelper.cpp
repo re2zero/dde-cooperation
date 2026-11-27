@@ -269,13 +269,14 @@ void SessionHelper::requestConnect(const std::string &resolution)
 }
 
 // 投影请求
-void SessionHelper::requestProjection(const std::string &myNick, int vncPort)
+void SessionHelper::requestProjection(const std::string &myNick, int vncPort, int flag)
 {
     // 在这里实现投影请求的逻辑
-    std::cout << "Requesting projection on port " << vncPort << std::endl;
+    std::cout << "Requesting projection on port " << vncPort
+              << ", flag " << flag << std::endl;
 
     ApplyMessage msg;
-    msg.flag = ASK_NEEDCONFIRM;
+    msg.flag = flag;
     msg.nick = myNick;
     msg.host = _serveIp + ":" + std::to_string(vncPort);
     msg.fingerprint = _selfFingerPrint; // send self fingerprint

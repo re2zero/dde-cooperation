@@ -27,6 +27,7 @@ import android.view.Display
 import androidx.core.app.NotificationCompat
 import androidx.preference.PreferenceManager
 import com.deepin.assistant.R
+import com.deepin.assistant.control.ControlSessionCoordinator
 import com.deepin.assistant.ui.activity.HomeActivity
 import com.deepin.assistant.utils.Utils
 import com.deepin.assistant.utils.Utils.getDeviceName
@@ -124,6 +125,9 @@ class MainService : Service() {
                 instance!!.mWakeLock!!.acquire()
                 instance!!.mNumberOfClients++
                 instance!!.updateNotification()
+                // A client reconnecting during a control switch-back means the
+                // PC reopened its cast window; the coordinator owns the state.
+                ControlSessionCoordinator.onCastClientConnected()
                 InputService.addClient(
                     client, PreferenceManager.getDefaultSharedPreferences(
                         instance!!
@@ -898,6 +902,15 @@ class MainService : Service() {
         fun isServerActive(): Boolean {
             return try {
                 instance!!.mDroidJni!!.vncIsActive()
+            } catch (ignored: java.lang.Exception) {
+                false
+            }
+        }
+
+        /** Whether a VNC client (PC cast window) is currently connected. */
+        fun hasVncClient(): Boolean {
+            return try {
+                (instance?.mNumberOfClients ?: 0) > 0
             } catch (ignored: java.lang.Exception) {
                 false
             }
