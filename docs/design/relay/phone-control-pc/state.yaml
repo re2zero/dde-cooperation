@@ -1,13 +1,13 @@
 project: phone-control-pc
 protocol_version: 1
-updated_at: "2026-11-28T01:06:44+08:00"
+updated_at: "2026-11-28T01:37:05+08:00"
 current_baton: B6
-status: ready
-owner: null
+status: in_progress
+owner: zcode-main
 integration_branch: feature/phone-control-pc
 base_branch: master
-base_commit: 260a0f27d163c60bb801da4536830186712eee4a
-started_at: null
+base_commit: 3531278d466e4d552eb0f814e38bb8a17fa2d836
+started_at: "2026-11-28T01:37:05+08:00"
 last_commit: 260a0f27
 last_good_commit: 260a0f27
 
@@ -93,10 +93,11 @@ batons:
     acceptance: "20 次切换（模拟器 E2E 20/20、JVM 20 循环）；无重复授权；失败回退单测；时序图 b5-switch-timing.md；真实 VNC 窗口复测留 B6"
   B6:
     title: 硬化
-    status: ready
-    owner: null
+    status: in_progress
+    owner: zcode-main
     branch: feature/phone-control-pc
     depends_on: [B5]
+    started_at: "2026-11-28T01:37:05+08:00"
     deliverable: 性能/安全/打包报告
     acceptance: 验收指标全过
   B7:
