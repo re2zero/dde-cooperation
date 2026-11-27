@@ -1,12 +1,13 @@
 project: phone-control-pc
 protocol_version: 1
-updated_at: "2026-11-27T11:20:53+08:00"
+updated_at: "2026-11-27T11:52:00+08:00"
 current_baton: B1
-status: ready
-owner: null
+status: in_progress
+owner: zcode-f50a
 integration_branch: feature/phone-control-pc
 base_branch: master
-base_commit: 60c9b48c840957aed26138604ced9f08d3323744
+base_commit: 519a46d3658c92883bf1c774008389cb734790d8
+started_at: "2026-11-27T11:52:00+08:00"
 last_commit: null
 last_good_commit: null
 
@@ -33,10 +34,11 @@ gates:
 batons:
   B1:
     title: 规范冻结
-    status: ready
-    owner: null
+    status: in_progress
+    owner: zcode-f50a
     branch: feature/phone-control-pc
     depends_on: []
+    started_at: "2026-11-27T11:52:00+08:00"
     deliverable: 协议/状态机/接口/测试矩阵评审版
     acceptance: 评审通过
   B2:
