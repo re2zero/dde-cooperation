@@ -1,15 +1,15 @@
 project: phone-control-pc
 protocol_version: 1
-updated_at: "2026-11-27T12:39:44+08:00"
-current_baton: B2
-status: in_progress
-owner: zcode-f50a
+updated_at: "2026-11-27T14:05:21+08:00"
+current_baton: B3
+status: ready
+owner: null
 integration_branch: feature/phone-control-pc
 base_branch: master
 base_commit: 976a0d2540b9ed5bc85ae09f71af818d05d6f3f9
 started_at: "2026-11-27T12:39:44+08:00"
-last_commit: 976a0d25
-last_good_commit: 91a6a6a3
+last_commit: 9ca4233e
+last_good_commit: 9ca4233e
 
 review:
   spec_version: 1
@@ -35,7 +35,7 @@ scope:
   helper_process_allowed: true
 
 gates:
-  G1_embed_or_helper: pending
+  G1_embed_or_helper: decided_in_process
   G2_tunnel_or_direct: decided_tunnel
   G3_1080p_1440p_performance: pending
   G4_go_no_go: go
@@ -53,13 +53,14 @@ batons:
     acceptance: 评审通过（2026-11-27，re2zero）
   B2:
     title: PC 服务端
-    status: in_progress
+    status: done
     owner: zcode-f50a
     branch: relay/b2-pc
     depends_on: [B1, RQ1]
     started_at: "2026-11-27T12:39:44+08:00"
-    deliverable: RemoteControlServer + FreeRdpShadowServer + 测试
-    acceptance: token/证书/start/stop/1080p+1440p
+    last_commit: 9ca4233e
+    deliverable: RemoteControlServer + FreeRdpShadowServer + 205–208 + 测试
+    acceptance: "token/证书/start/stop/1080p+1440p（2026-11-27，622 项 coop 测试）"
   B3:
     title: Android 客户端
     status: ready
@@ -113,25 +114,55 @@ baseline:
     r3840x2160_rss_mb: 850
 
 tests:
-  docs_only: true
+  docs_only: false
   commands:
-    - "git diff --check"
-    - "相对链接检查：8 个 md，0 broken"
-  results: "B1 未改运行时代码，无单元/集成测试；规范内已列 B2-B7 测试矩阵"
+    - "cmake -S . -B ~/tmp/dde-cooperation/b2-build -DDOTEST=ON -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH=$HOME/tmp/dde-cooperation/rq1/sysroot/usr"
+    - "cmake --build ~/tmp/dde-cooperation/b2-build --target coop_tests cooperation-core -j16"
+    - "LD_LIBRARY_PATH=$HOME/tmp/dde-cooperation/rq1/sysroot/usr/lib/x86_64-linux-gnu ./tests/coop/coop_tests"
+    - "DISPLAY=:98 QT_QPA_PLATFORM=xcb COO_TEST_FREERDP=1 COO_TEST_FREERDP_CLIENT=$HOME/tmp/dde-cooperation/rq1/sysroot/usr/bin/xfreerdp3 ./tests/coop/coop_tests --gtest_filter='FreeRdpShadowServerTest.*:PhoneControlManagerTest.AcceptPathPublishesComplete206'"
+    - "DISPLAY=:93 QT_QPA_PLATFORM=xcb COO_TEST_FREERDP=1 ./tests/coop/coop_tests --gtest_filter='FreeRdpShadowServerTest.StartAcceptsQhdConfiguration:PhoneControlManagerTest.AcceptPathPublishesComplete206'"
+    - "无 FreeRDP 构建：cmake -DCMAKE_DISABLE_FIND_PACKAGE_FreeRDP-Shadow=ON ...；29 passed / 1 skipped"
+  results: "coop_tests 622 项：616 通过，6 跳过（FreeRDP 后端/Xvfb 专用）；Xvfb :98 后端 6/6；:93 1440p 2/2；无 FreeRDP 构建 29/1；cooperation-core 构建通过"
 
-measurements: []
+measurements:
+  - id: RQ1
+    date: "2026-11-27"
+    environment: "FreeRDP 3.22.0 .deb sysroot; Xvfb 1920x1080/2560x1440; 单客户端"
+    start_stop_cycles: 100
+    start_stop_ms_per_cycle_1080p: 15.3
+    start_stop_ms_per_cycle_1440p: 23.6
+    rss_growth_first_load_mb: 5.34
+    rss_growth_after_warmup_kb: 40
+    client_connected_rss_growth_mb_per_session: "5-6"
+    fd_thread_growth: "0（100 次空载启停）"
+    wrong_password: "rejected（xfreerdp3 实测）"
+    correct_password: "connected（xfreerdp3 实测）"
+    note: "进程内嵌可行；每客户端会话内存增长是 helper 兜底依据，G1 默认 in-process，B6 复核"
+  - id: B2-backend
+    date: "2026-11-27"
+    start_stop_cycles: 20
+    start_stop_ms_1080p: 306
+    start_stop_ms_1440p: 472
+    cert_fingerprint: "sha256:<64 lowercase hex> 已校验"
+    port_range: "33900-33999"
+    note: "FreeRDP shadow 在 Xvfb 下 XDamage=0/XShm=0，16 fps 轮询；真机性能见 RQ4/G3"
 
 known_issues:
-  - "G1 未决：默认先做进程内嵌；RQ1/B2 测 100 次启停后决定是否改 helper"
-  - "shadow_server_stop 会等待已连接客户端退出；最坏停止时间需 RQ1 测量，helper 可兜底"
+  - "G1 采用进程内嵌；每客户端会话 RSS 增长约 5-6 MB，若 B6 不可接受则切 helper 进程，接口不变"
+  - "shadow_server_stop 会等待已连接客户端退出；PC 断开时先 broadcast quit，最坏停止时间需 B6 真机复核，helper 可兜底"
+  - "enable_phone_control 配置键已实现，但设置界面入口未加；B5/B6 补 UI"
   - "Android 现有 stopScreenCapture 会释放 MediaProjection；B3 必须新增 pause/resume，不能复用"
   - "205 的 JSON 损坏时会话层回空响应，手机无法与旧 PC 区分，只能判 UNSUPPORTED"
-  - "FreeRDP-Shadow_FOUND 含连字符，CMake 判断用 if(TARGET freerdp-shadow)"
+  - "selfIp 校验依赖 APPLY_SCAN_CONNECT/APPLY_SHARE 记录的 confirmTargetAddress；NAT/地址不一致会 206 PROTOCOL_ERROR"
+  - "FreeRDP shadow 端口先探测后绑定；竞争窗口失败返回 CONTROL_INTERNAL，B6 可补逐端口重试"
+  - "FreeRDP-Shadow_FOUND 含连字符，CMake 用 if(TARGET freerdp-shadow)；Debian 包还需 FreeRDP_INCLUDE_DIR/WinPR_INCLUDE_DIR"
+  - "201 ASK_QUIET 免确认切换由 B5 实现；B2 只提供 setCasting/grantedInSession 状态"
   - "中文输入/剪贴板/音频/多屏/4K/Wayland 不在本期范围"
 
 next_actions:
-  - "B2：RQ1 内嵌 shadow/证书/凭据/100 次启停/1080p 基线，记录 G1"
-  - "B2：实现 RemoteControlServer/FreeRdpShadowServer + 205–208 + UI + 测试"
-  - "B3/B4：已释放，独立分支并行；B5 前合入集成分支"
+  - "B3：RQ2 构建 aFreeRDP/freeRDPCore，接 RdpActivity、证书固定、输入与 MediaProjection pause/resume"
+  - "B4：RQ3 移植 tunnel dialer，注册/打开 rdp 服务，验证 1080p/1440p/断网重连"
+  - "B5：合入 B2/B3/B4，实现 201+ASK_QUIET 切回投屏与 20 次切换"
+  - "B6：真机 1080p/1440p 性能、RSS/停止时间、打包依赖与设置入口"
 
 blockers: []

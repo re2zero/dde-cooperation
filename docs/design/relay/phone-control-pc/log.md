@@ -47,3 +47,35 @@
   `FreeRdpShadowServer` → 205–208 分发/状态机/UI → 测试与交接。
 - 环境限制：本机未安装 `freerdp3-dev`/shadow 运行库，且无免密 sudo；
   RQ1 用下载的 `.deb` 解包 sysroot 编译验证，产品构建仍按系统依赖声明。
+
+## 2026-11-27 — B2 交接（PC 服务端）
+
+- 分支 `relay/b2-pc`，代码提交 `9ca4233e`；base `976a0d25`。
+- 实现：
+  - `net/control/controlprotocol.{h,cpp}`：205–208 字段/错误码/controlId/证书指纹校验，
+    `v!=1` 保留 controlId 供 206 UNSUPPORTED；206 始终携带 `error`（含 0）。
+  - `RemoteControlServer` + `FreeRdpShadowServer`：进程内嵌 shadow，回环
+    `127.0.0.1:33900–33999`，TLS + 自定义 Authenticate（失败返回 -1），
+    `clientConnected` 只在认证成功后发；证书 DER SHA-256 指纹。
+  - `PhoneControlManager`：Idle/Casting/Pending/Starting/Controlling/ReconnectWait/Stopping，
+    60 s 确认、5 s 建连、10 s 重连；一次性凭据 TTL 600 s；`controlId` 幂等；
+    与 `TunnelManager` 的 `rdp` 服务注册/注销；`selfIp` 与会话目标校验。
+  - 确认/状态 UI；`PhoneHelper` 投屏窗口关闭与 `setCasting` 接入；
+    `enable_phone_control` 配置键。
+  - CMake：`net/control/*` 编入 core；FreeRDP 可选，缺失时 205 回 UNSUPPORTED。
+- 测试：
+  - 全量 `coop_tests` 622 项：616 通过、6 跳过（FreeRDP 后端/Xvfb 专用），
+    无 FreeRDP 构建 29 通过/1 跳过。
+  - Xvfb `:98`（1920×1080）后端 6/6；`:93`（2560×1440）2/2；
+    xfreerdp3 错误密码拒绝、正确密码连上，`clientConnected` 仅认证成功后发一次。
+  - `cooperation-core` 共享库构建通过。
+- RQ1/G1：
+  - 100 次空载启停：1080p 15.3 ms/次、1440p 23.6 ms/次；RSS 首载 +5.34 MB，
+    预热后 10→100 次 +40 KB；fd/线程 0 增长。
+  - 每客户端会话 RSS 约 +5–6 MB；G1 取进程内嵌，B6 若不可接受切 helper，接口/协议不变。
+- 已知限制：
+  - `shadow_server_stop` 等待客户端退出；B6 真机测最坏停止时间。
+  - 设置界面未加 `enable_phone_control` 入口；201+ASK_QUIET 切换属 B5。
+  - `selfIp` 依赖 `confirmTargetAddress`，NAT/地址不一致按 PROTOCOL_ERROR。
+- 下一棒：B3（Android 客户端，RQ2）与 B4（隧道，RQ3）已 ready，可并行；
+  B5 依赖三者合入。
