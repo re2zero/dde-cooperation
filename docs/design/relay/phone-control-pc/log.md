@@ -90,3 +90,15 @@
   `clientConnected`）。
 - 回归：coop_tests 623 项，616 通过/7 跳过；Xvfb :98 后端 7/7；:93 1440p 2/2。
 - `state.yaml` 的 `last_commit`/`last_good_commit`/B2 `last_commit` 更新为 `d122b6af`。
+
+## 2026-11-27 — B3 认领（先做 RQ2）
+
+- 分支 `relay/b3-android`，base `ee3ed052`（B2 交接 tip；串行基于 B2，B5 可快进合并）。
+- 顺序：RQ2（FreeRDP 3.22.0 原生库，`arm64-v8a`/`armeabi-v7a`，
+  `WITH_MEDIACODEC=1`，构建可复现，APK 增量/30 min 稳定性/输入延迟测量）→ B3 实现
+  （`:modules:freerdp`、`RdpActivity`、证书固定、输入、`pauseCapture/resumeCapture`、
+  `ControlSessionCoordinator`、JNI 205/207/208）。
+- 环境：SDK `~/android-sdk`（NDK 27.0.11902837、CMake 3.22.1、OpenSSL 1.1 预编译、
+  zstd），JDK 17，Gradle 7.5，模拟器 android-30；无真机，30 min/输入延迟先以模拟器
+  与本地 shadow 记录，真机项留给 B5/B6 复核。
+- 备注：`gradlew` 在仓库中无执行位，构建命令统一用 `bash gradlew ...`（不改文件模式）。
