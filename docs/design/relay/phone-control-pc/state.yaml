@@ -1,15 +1,27 @@
 project: phone-control-pc
 protocol_version: 1
-updated_at: "2026-11-27T11:52:00+08:00"
+updated_at: "2026-11-27T12:30:09+08:00"
 current_baton: B1
-status: in_progress
+status: ready
 owner: zcode-f50a
 integration_branch: feature/phone-control-pc
 base_branch: master
 base_commit: 519a46d3658c92883bf1c774008389cb734790d8
 started_at: "2026-11-27T11:52:00+08:00"
-last_commit: null
+last_commit: 1b0ae852
 last_good_commit: null
+
+review:
+  spec_version: 1
+  status: pending
+  reviewer: null
+  requested_at: "2026-11-27T12:30:09+08:00"
+  scope: "协议/状态机/接口/测试矩阵（docs/design/relay/phone-control-pc/spec/）"
+  open_items:
+    - "D4 认证方式：TLS + 自定义 Authenticate，关闭 NLA"
+    - "D10 切回投屏复用 201 + ASK_QUIET"
+    - "D13 异常断开 10 s 重连窗口"
+    - "G1 进程内嵌 vs helper（B2/RQ1 决定）"
 
 scope:
   platform: x11
@@ -27,20 +39,21 @@ scope:
 
 gates:
   G1_embed_or_helper: pending
-  G2_tunnel_or_direct: pending
+  G2_tunnel_or_direct: decided_tunnel
   G3_1080p_1440p_performance: pending
-  G4_go_no_go: pending
+  G4_go_no_go: pending_review
 
 batons:
   B1:
     title: 规范冻结
-    status: in_progress
+    status: ready
     owner: zcode-f50a
     branch: feature/phone-control-pc
     depends_on: []
     started_at: "2026-11-27T11:52:00+08:00"
-    deliverable: 协议/状态机/接口/测试矩阵评审版
-    acceptance: 评审通过
+    last_commit: 1b0ae852
+    deliverable: spec/ 协议/状态机/接口/测试矩阵评审版
+    acceptance: 评审通过（pending）
   B2:
     title: PC 服务端
     status: pending
@@ -101,8 +114,26 @@ baseline:
     r3840x2160_static_cpu_pct: 445
     r3840x2160_rss_mb: 850
 
+tests:
+  docs_only: true
+  commands:
+    - "git diff --check"
+    - "相对链接检查：8 个 md，0 broken"
+  results: "B1 未改运行时代码，无单元/集成测试；规范内已列 B2-B7 测试矩阵"
+
+measurements: []
+
+known_issues:
+  - "G1 未决：默认先做进程内嵌；RQ1/B2 测 100 次启停后决定是否改 helper"
+  - "shadow_server_stop 会等待已连接客户端退出；最坏停止时间需 RQ1 测量，helper 可兜底"
+  - "Android 现有 stopScreenCapture 会释放 MediaProjection；B3 必须新增 pause/resume，不能复用"
+  - "205 的 JSON 损坏时会话层回空响应，手机无法与旧 PC 区分，只能判 UNSUPPORTED"
+  - "FreeRDP-Shadow_FOUND 含连字符，CMake 判断用 if(TARGET freerdp-shadow)"
+  - "中文输入/剪贴板/音频/多屏/4K/Wayland 不在本期范围"
+
 next_actions:
-  - "B1：冻结 APPLY_CONTROL 205-208、状态机、RemoteControlServer 接口、测试矩阵"
-  - "B1：评审通过后释放 B2/B3/B4"
+  - "评审 spec/：重点 D4 认证、D10 201+ASK_QUIET、D13 10 s 重连窗口"
+  - "评审通过后：B1 置 done、G4=go、B2/B3/B4 置 ready；未通过则退回并写 blockers"
+  - "B2 前完成 RQ1，记录 G1（进程内嵌/helper）与 100 次启停测量"
 
 blockers: []
