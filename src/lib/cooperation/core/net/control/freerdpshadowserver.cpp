@@ -8,11 +8,13 @@
 
 #include <QDateTime>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QHostAddress>
 #include <QStandardPaths>
 #include <QTcpServer>
+#include <QThread>
 
 #include <atomic>
 #include <cstring>
@@ -36,6 +38,10 @@ namespace {
 
 constexpr int kPortRangeBegin = 33900;
 constexpr int kPortRangeEnd = 33999;
+// A probe followed by a later bind is racy. Retry a few loopback ports when
+// shadow_server_start fails, so a port taken in that window does not surface
+// as CONTROL_INTERNAL.
+constexpr int kPortAttempts = 8;
 
 #ifdef ENABLE_PHONE_CONTROL
 bool readIntSetting(rdpShadowServer *server, FreeRDP_Settings_Keys_Bool key, bool value)
@@ -154,7 +160,8 @@ struct FreeRdpShadowServer::Impl {
 
 namespace {
 
-quint16 pickLoopbackPort(quint16 requested)
+#ifdef ENABLE_PHONE_CONTROL
+QList<quint16> pickLoopbackPorts(quint16 requested)
 {
     auto tryPort = [](quint16 port) {
         QTcpServer probe;
@@ -165,14 +172,16 @@ quint16 pickLoopbackPort(quint16 requested)
     };
 
     if (requested != 0)
-        return tryPort(requested) ? requested : 0;
+        return tryPort(requested) ? QList<quint16> { requested } : QList<quint16> {};
 
+    QList<quint16> ports;
     for (int port = kPortRangeBegin; port <= kPortRangeEnd; ++port) {
         if (tryPort(static_cast<quint16>(port)))
-            return static_cast<quint16>(port);
+            ports.append(static_cast<quint16>(port));
     }
-    return 0;
+    return ports;
 }
+#endif
 
 #ifdef ENABLE_PHONE_CONTROL
 QString computeCertificateFingerprint(const char *path)
@@ -280,21 +289,19 @@ bool FreeRdpShadowServer::start(const Config &config)
         return false;
     }
 
-    const quint16 port = pickLoopbackPort(config.port);
-    if (port == 0) {
+#ifndef ENABLE_PHONE_CONTROL
+    d->lastError = CONTROL_UNSUPPORTED;
+    return false;
+#else
+    const QList<quint16> ports = pickLoopbackPorts(config.port);
+    if (ports.isEmpty()) {
         d->lastError = CONTROL_INTERNAL;
         WLOG << "phone control: no free loopback port";
         return false;
     }
 
-#ifndef ENABLE_PHONE_CONTROL
-    Q_UNUSED(port)
-    d->lastError = CONTROL_UNSUPPORTED;
-    return false;
-#else
     d->config = config;
     d->config.bindAddress = QStringLiteral("127.0.0.1");
-    d->config.port = port;
     d->state = State::Starting;
     d->lastError = CONTROL_OK;
 
@@ -303,9 +310,42 @@ bool FreeRdpShadowServer::start(const Config &config)
         shadow_subsystem_set_entry_builtin("X11");
     });
 
+    bool shadowStarted = false;
+    const int attempts = config.port != 0 ? 1 : qMin(kPortAttempts, ports.size());
+    for (int attempt = 0; attempt < attempts; ++attempt) {
+        bool retryable = false;
+        if (startOnPort(ports.at(attempt), &retryable)) {
+            shadowStarted = true;
+            break;
+        }
+        if (!retryable)
+            break;
+        WLOG << "phone control: loopback port" << ports.at(attempt)
+             << "taken between probe and bind, retrying";
+    }
+
+    if (!shadowStarted) {
+        d->state = State::Failed;
+        if (d->lastError == CONTROL_OK)
+            d->lastError = CONTROL_INTERNAL;
+        return false;
+    }
+
+    d->state = State::Listening;
+    DLOG << "phone control shadow listening on 127.0.0.1:" << d->port;
+    Q_EMIT started();
+    return true;
+#endif
+}
+
+bool FreeRdpShadowServer::startOnPort(quint16 port, bool *retryable)
+{
+#ifdef ENABLE_PHONE_CONTROL
+    if (retryable)
+        *retryable = false;
+
     auto *server = shadow_server_new();
     if (!server) {
-        d->state = State::Failed;
         d->lastError = CONTROL_INTERNAL;
         return false;
     }
@@ -316,7 +356,7 @@ bool FreeRdpShadowServer::start(const Config &config)
     server->ConfigPath = strdup(configPath.constData());
     server->ipcSocket = strdup("bind-address,127.0.0.1");
     server->port = static_cast<DWORD>(port);
-    server->maxClientsConnected = static_cast<size_t>(qMax(1, config.maxClients));
+    server->maxClientsConnected = static_cast<size_t>(qMax(1, d->config.maxClients));
     server->authentication = TRUE;
     server->ShowMouseCursor = TRUE;
 
@@ -338,11 +378,10 @@ bool FreeRdpShadowServer::start(const Config &config)
     readIntSetting(server, FreeRDP_GfxAVC444v2, false);
     readIntSetting(server, FreeRDP_NSCodec, false);
     readIntSetting(server, FreeRDP_RemoteFxCodec, true);
-    server->h264FrameRate = static_cast<UINT32>(qMax(1, config.fps));
+    server->h264FrameRate = static_cast<UINT32>(qMax(1, d->config.fps));
 
     if (shadow_server_init(server) < 0) {
         WLOG << "phone control: shadow_server_init failed";
-        d->state = State::Failed;
         d->lastError = CONTROL_INTERNAL;
         shadow_server_free(server);
         d->server = nullptr;
@@ -354,7 +393,6 @@ bool FreeRdpShadowServer::start(const Config &config)
         const qint64 screenWidth = static_cast<qint64>(screen.right) - screen.left + 1;
         const qint64 screenHeight = static_cast<qint64>(screen.bottom) - screen.top + 1;
         if (screenWidth <= 0 || screenHeight <= 0) {
-            d->state = State::Failed;
             d->lastError = CONTROL_NO_DISPLAY;
             shadow_server_uninit(server);
             shadow_server_free(server);
@@ -362,7 +400,6 @@ bool FreeRdpShadowServer::start(const Config &config)
             return false;
         }
         if (screenWidth > 2560 || screenHeight > 1440) {
-            d->state = State::Failed;
             d->lastError = CONTROL_RESOLUTION_UNSUPPORTED;
             shadow_server_uninit(server);
             shadow_server_free(server);
@@ -370,7 +407,7 @@ bool FreeRdpShadowServer::start(const Config &config)
             return false;
         }
 
-        server->subsystem->captureFrameRate = static_cast<UINT32>(qMax(1, config.fps));
+        server->subsystem->captureFrameRate = static_cast<UINT32>(qMax(1, d->config.fps));
         for (UINT32 i = 0; i < server->subsystem->numMonitors; ++i) {
             if (server->subsystem->monitors[i].flags == 1) {
                 server->selectedMonitor = i;
@@ -386,8 +423,12 @@ bool FreeRdpShadowServer::start(const Config &config)
     }
 
     if (shadow_server_start(server) < 0) {
-        WLOG << "phone control: shadow_server_start failed";
-        d->state = State::Failed;
+        WLOG << "phone control: shadow_server_start failed on port" << port;
+        // The port may have been taken between the probe and this bind, so the
+        // caller may try another candidate. Other causes repeat and stay
+        // bounded by kPortAttempts.
+        if (retryable)
+            *retryable = true;
         d->lastError = CONTROL_INTERNAL;
         shadow_server_uninit(server);
         shadow_server_free(server);
@@ -399,7 +440,6 @@ bool FreeRdpShadowServer::start(const Config &config)
     d->fingerprint = computeCertificateFingerprint(server->CertificateFile);
     if (d->fingerprint.isEmpty()) {
         WLOG << "phone control: certificate fingerprint unavailable";
-        d->state = State::Failed;
         d->lastError = CONTROL_INTERNAL;
         d->port = 0;
         shadow_server_stop(server);
@@ -409,10 +449,20 @@ bool FreeRdpShadowServer::start(const Config &config)
         return false;
     }
 
-    d->state = State::Listening;
-    DLOG << "phone control shadow listening on 127.0.0.1:" << port;
-    Q_EMIT started();
+    // FreeRDP creates the private key with the process umask (0664 on a shared
+    // desktop); the shadow credential must stay owner-only (SEC-07).
+    if (server->PrivateKeyFile
+        && !QFile::setPermissions(QString::fromUtf8(server->PrivateKeyFile),
+                                  QFileDevice::ReadOwner | QFileDevice::WriteOwner)) {
+        WLOG << "phone control: failed to restrict shadow key permissions";
+    }
+
     return true;
+#else
+    Q_UNUSED(port)
+    Q_UNUSED(retryable)
+    d->lastError = CONTROL_UNSUPPORTED;
+    return false;
 #endif
 }
 
@@ -430,8 +480,24 @@ void FreeRdpShadowServer::stop()
     d->state = State::Stopping;
     auto *server = d->server;
     d->server = nullptr;
-    shadow_client_boardcast_quit(server, 0);
+
+    // shadow_server_stop() signals the server thread and waits until every
+    // client has removed itself from server->clients. That list entry is
+    // dropped early in shadow_client_context_free(), before the client thread
+    // finishes releasing its multiclient subscriber/encoder. Freeing the
+    // subsystem immediately afterwards races with that tail and crashes inside
+    // shadow_multiclient_release_subscriber (observed on the real cast-window
+    // switch-back). Give the client thread a short grace period first.
     shadow_server_stop(server);
+
+    int graceMs = 200;
+    bool hasOverride = false;
+    const int override = qEnvironmentVariableIntValue("COO_CONTROL_STOP_GRACE_MS", &hasOverride);
+    if (hasOverride && override >= 0)
+        graceMs = override;
+    if (graceMs > 0)
+        QThread::msleep(static_cast<unsigned long>(graceMs));
+
     shadow_server_uninit(server);
     shadow_server_free(server);
 

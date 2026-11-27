@@ -1,4 +1,4 @@
-﻿// SPDX-FileCopyrightText: 2023-2024 UnionTech Software Technology Co., Ltd.
+﻿// SPDX-FileCopyrightText: 2023 - 2026 UnionTech Software Technology Co., Ltd.
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -123,6 +123,7 @@ void SettingDialogPrivate::initWindow()
     initFont();
     createBasicWidget();
     createDeviceShareWidget();
+    createPhoneControlWidget();
     createClipboardShareWidget();
     createTransferWidget();
 }
@@ -262,6 +263,39 @@ void SettingDialogPrivate::createDeviceShareWidget()
     contentLayout->addWidget(connectItem);
     contentLayout->addSpacing(6);
     contentLayout->addWidget(tipLabel2);
+    contentLayout->addSpacing(12);
+}
+
+void SettingDialogPrivate::createPhoneControlWidget()
+{
+    DLOG << "Creating phone control widget";
+    phoneControlSwitchBtn = new CooperationSwitchButton(q);
+    connect(phoneControlSwitchBtn, &CooperationSwitchButton::clicked,
+            this, &SettingDialogPrivate::onPhoneControlButtonClicked);
+
+    SettingItem *phoneControlItem = new SettingItem(q);
+    phoneControlItem->setItemInfo(tr("Allow phone control"), phoneControlSwitchBtn);
+
+    CooperationLabel *tipLabel = new CooperationLabel(
+            tr("A connected phone can use this computer's keyboard and mouse after "
+               "you confirm the request on this computer"),
+            q);
+    auto margins = tipLabel->contentsMargins();
+    margins.setLeft(10);
+    tipLabel->setContentsMargins(margins);
+    tipLabel->setWordWrap(true);
+    CooperationGuiHelper::setAutoFont(tipLabel, 12, tipFont.weight());
+#ifdef linux
+    tipLabel->setForegroundRole(DTK_GUI_NAMESPACE::DPalette::TextTips);
+#else
+    QList<QColor> colorList { QColor(0, 0, 0, static_cast<int>(255 * 0.5)),
+                              QColor(192, 192, 192) };
+    CooperationGuiHelper::instance()->autoUpdateTextColor(tipLabel, colorList);
+#endif
+
+    contentLayout->addWidget(phoneControlItem);
+    contentLayout->addSpacing(6);
+    contentLayout->addWidget(tipLabel);
     contentLayout->addSpacing(12);
 }
 
@@ -407,6 +441,13 @@ void SettingDialogPrivate::onDeviceShareButtonClicked(bool clicked)
     DLOG << "Peripheral share setting changed to:" << clicked;
     ConfigManager::instance()->setAppAttribute(AppSettings::GenericGroup, AppSettings::PeripheralShareKey, clicked);
     reportDeviceStatus(AppSettings::PeripheralShareKey, clicked);
+}
+
+void SettingDialogPrivate::onPhoneControlButtonClicked(bool clicked)
+{
+    DLOG << "Phone control setting changed to:" << clicked;
+    ConfigManager::instance()->setAppAttribute(
+            AppSettings::GenericGroup, AppSettings::PhoneControlEnabled, clicked);
 }
 
 void SettingDialogPrivate::onClipboardShareButtonClicked(bool clicked)
@@ -625,6 +666,18 @@ void SettingDialog::loadConfig()
         ConfigManager::instance()->setAppAttribute(AppSettings::GenericGroup, AppSettings::PeripheralShareKey, true);
 
         d->devShareSwitchBtn->setChecked(true);
+    }
+
+    value = ConfigManager::instance()->appAttribute(AppSettings::GenericGroup, AppSettings::PhoneControlEnabled);
+    if (value.isValid()) {
+        d->phoneControlSwitchBtn->setChecked(value.toBool());
+    } else {
+        DLOG << "PhoneControlEnabled not found, setting default value";
+        // PhoneControlManager also treats a missing key as enabled; keep the
+        // settings UI consistent with that default.
+        ConfigManager::instance()->setAppAttribute(
+                AppSettings::GenericGroup, AppSettings::PhoneControlEnabled, true);
+        d->phoneControlSwitchBtn->setChecked(true);
     }
 
     value = ConfigManager::instance()->appAttribute(AppSettings::GenericGroup, AppSettings::LinkDirectionKey);

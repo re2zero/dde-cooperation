@@ -20,6 +20,7 @@
 namespace {
 constexpr int kRpcRetryCount = 3;
 constexpr int kRpcRetryDelayMs = 300;
+
 // Transfer services are generated as random UUIDs. Restricting the accepted
 // format keeps a peer from naming a reserved service such as "barrier" and
 // stopping that forward when the transfer is released.
@@ -368,9 +369,11 @@ void SessionManager::sendRpcRequest(const QString &ip, int type, const QString &
     request.mask = type;
     request.json_msg = reqJson.toStdString();
 #ifdef QT_DEBUG
-    DLOG << "sendRpcRequest " << request;
+    DLOG << "sendRpcRequest id: " << request.id << " mask: " << request.mask
+         << " json: " << redactSensitiveRpcFields(request.json_msg);
 #endif
-    WLOG << "sendRpcRequest " << request;
+    WLOG << "sendRpcRequest id: " << request.id << " mask: " << request.mask
+         << " json: " << redactSensitiveRpcFields(request.json_msg);
     if (!_session_worker->sendAsyncRequest(ip, request))
         scheduleRpcRetry(ip, request, kRpcRetryCount);
 }

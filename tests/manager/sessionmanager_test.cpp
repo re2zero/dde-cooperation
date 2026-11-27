@@ -372,3 +372,26 @@ TEST_F(SessionManagerTest, HandleTransDataTunnelForwardFailureCleansUp)
     mgr->handleTransData("10.0.0.9:8080:tok", QStringList{"file.txt"}, true, serviceId);
     EXPECT_EQ(stoppedId, serviceId);
 }
+
+// SEC-06: login auth, 206 credentials and the certificate fingerprint must
+// never reach a log stream. The helper is pure and shared by the RPC log path.
+TEST(SessionProtoRedaction, HidesControlCredentialAndFingerprint)
+{
+    const std::string payload =
+            R"({"auth":"cGlu","certFingerprint":"sha256:abc123","controlId":"c-1","password":"s3cret","username":"coo"})";
+    const std::string logged = redactSensitiveRpcFields(payload);
+    EXPECT_EQ(logged.find("cGlu"), std::string::npos);
+    EXPECT_EQ(logged.find("s3cret"), std::string::npos);
+    EXPECT_EQ(logged.find("sha256:abc123"), std::string::npos);
+    EXPECT_NE(logged.find("<redacted>"), std::string::npos);
+    EXPECT_NE(logged.find("controlId"), std::string::npos);
+}
+
+TEST(SessionProtoRedaction, LeavesUnrelatedAndInvalidPayloadsUntouched)
+{
+    const std::string unrelated = R"({"flag":10,"nick":"phone"})";
+    EXPECT_EQ(redactSensitiveRpcFields(unrelated), unrelated);
+
+    const std::string invalid = "{";
+    EXPECT_EQ(redactSensitiveRpcFields(invalid), invalid);
+}

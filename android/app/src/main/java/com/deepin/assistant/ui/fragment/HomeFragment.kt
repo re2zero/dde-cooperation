@@ -54,6 +54,7 @@ class HomeFragment : TitleBarFragment<HomeActivity>() {
         ControlSessionCoordinator.setListener(object : ControlSessionController.Listener {
             override fun onStateChanged(state: ControlState) {
                 Log.d(TAG, "control state: $state")
+                updateControlButton(state)
             }
 
             override fun onError(error: Int, stage: String) {
@@ -66,6 +67,7 @@ class HomeFragment : TitleBarFragment<HomeActivity>() {
                 toast(getString(R.string.control_cast_resume_failed))
             }
         })
+        updateControlButton(ControlSessionCoordinator.getState())
 
         activity?.let {
             viewModel = ViewModelProvider(it).get(SharedViewModel::class.java)
@@ -121,6 +123,12 @@ class HomeFragment : TitleBarFragment<HomeActivity>() {
     override fun isStatusBarEnabled(): Boolean {
         // 使用沉浸式状态栏
         return !super.isStatusBarEnabled()
+    }
+
+    // A second request while PENDING/STARTING/CONTROLLING is rejected by the
+    // state machine; disable the button so the UI matches that.
+    private fun updateControlButton(state: ControlState) {
+        controlButton?.isEnabled = state == ControlState.IDLE || state == ControlState.CAST
     }
 
     @SingleClick

@@ -58,7 +58,8 @@ bool SessionWorker::onTunnelMessage(const std::string &remote, const proto::Orig
 
 void SessionWorker::onReceivedMessage(const proto::OriginMessage &request, proto::OriginMessage *response)
 {
-    DLOG << "onReceivedMessage id=" << request.id << " mask=" << request.mask << " json_msg: " << request.json_msg;
+    DLOG << "onReceivedMessage id=" << request.id << " mask=" << request.mask
+         << " json_msg: " << redactSensitiveRpcFields(request.json_msg);
     // mark this rpc has received.
     response->id = request.id;
     response->mask = DO_SUCCESS;
@@ -68,7 +69,8 @@ void SessionWorker::onReceivedMessage(const proto::OriginMessage &request, proto
         return;
     }
 #ifdef QT_DEBUG
-    DLOG << "onReceivedMessage mask=" << request.mask << " json_msg: " << request.json_msg << std::endl;
+    DLOG << "onReceivedMessage mask=" << request.mask
+         << " json_msg: " << redactSensitiveRpcFields(request.json_msg) << std::endl;
 #endif
     // Frist: 解析响应数据
     picojson::value v;
@@ -95,7 +97,7 @@ void SessionWorker::onReceivedMessage(const proto::OriginMessage &request, proto
     case REQ_LOGIN: {
         LoginMessage req, res;
         req.from_json(v);
-        DLOG << "Login: " << req.name << " " << req.auth;
+        DLOG << "Login: " << req.name;
 
         QString nice = QString::fromStdString(req.name);
         QByteArray pinByte = QByteArray::fromStdString(req.auth);
@@ -425,13 +427,9 @@ void SessionWorker::sendTunnelMessage(const QString &target, int mask, const QBy
         return;
     }
 
-    // NAT fallback: the advertised IP may differ from the socket endpoint.
-    if (_client && _client->IsConnected()) {
-        WLOG << "sendTunnelMessage: using connected client fallback for:" << ip;
-        _client->sendMessage(ip, mask, data);
-        return;
-    }
-
+    // No blind fallback to whichever client happens to be connected: with two
+    // devices in play that sends tunnel frames to the wrong peer. NAT peers are
+    // matched by the real_ip notification mapping inside hasConnected().
     WLOG << "sendTunnelMessage: no connected session for:" << ip;
 }
 

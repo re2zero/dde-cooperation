@@ -149,6 +149,9 @@ endif()
 add_subdirectory(src)
 
 if(DOTEST)
+    # Register the tests/ targets with CTest so `ctest -R manager_tests` works
+    # from the build root (used by the host test pipeline).
+    enable_testing()
     add_subdirectory(tests)
 endif()
 

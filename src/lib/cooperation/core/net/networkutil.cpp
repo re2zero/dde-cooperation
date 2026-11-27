@@ -396,6 +396,16 @@ void NetworkUtilPrivate::handleConnectStatus(int result, QString reason)
             || (!tunnelManager->peerRemote().isEmpty() && reason == tunnelManager->peerRemote()))
         && (result == -1 || result == -2 || result == -3 || result == 110 || result == 113)) {
         tunnelManager->onPeerDisconnected();
+#ifdef ENABLE_PHONE
+        // The session heartbeat already detected the loss (PINGOUT after three
+        // missed pings). Stop the shadow now instead of waiting for FreeRDP's
+        // transport timeout: otherwise the stale RDP client keeps the
+        // "connection limit [1]" slot for ~39 s and a new 205 is rejected.
+        q->metaObject()->invokeMethod(control::PhoneControlManager::instance(),
+                                      "onPeerDisconnected",
+                                      Qt::QueuedConnection,
+                                      Q_ARG(QString, reason));
+#endif
     }
 
     if (result == 113 || result == 110) {

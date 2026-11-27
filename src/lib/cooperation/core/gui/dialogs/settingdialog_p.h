@@ -1,4 +1,4 @@
-﻿// SPDX-FileCopyrightText: 2023 UnionTech Software Technology Co., Ltd.
+﻿// SPDX-FileCopyrightText: 2023 - 2026 UnionTech Software Technology Co., Ltd.
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -40,6 +40,7 @@ public Q_SLOTS:
     void onEditFinished();
     void onNameChanged(const QString &text);
     void onDeviceShareButtonClicked(bool clicked);
+    void onPhoneControlButtonClicked(bool clicked);
     void onClipboardShareButtonClicked(bool clicked);
     void onFileChoosed(const QString &path);
     void reportDeviceStatus(const QString &type, bool status);
@@ -48,6 +49,7 @@ private:
     void initFont();
     void createBasicWidget();
     void createDeviceShareWidget();
+    void createPhoneControlWidget();
     void createTransferWidget();
     void createClipboardShareWidget();
     bool checkNameValid();
@@ -62,6 +64,7 @@ private:
     QComboBox *transferCB { nullptr };
     CooperationLineEdit *nameEdit { nullptr };
     CooperationSwitchButton *devShareSwitchBtn { nullptr };
+    CooperationSwitchButton *phoneControlSwitchBtn { nullptr };
     CooperationSwitchButton *clipShareSwitchBtn { nullptr };
     FileChooserEdit *chooserEdit { nullptr };
 

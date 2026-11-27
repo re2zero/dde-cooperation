@@ -7,6 +7,7 @@
         <activity
             android:name=".debug.ControlE2EActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:screenOrientation="portrait" />
     </application>
 </manifest>

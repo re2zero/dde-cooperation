@@ -56,6 +56,31 @@
     </message>
 </context>
 <context>
+    <name>cooperation_core::control::ControlConfirmDialog</name>
+    <message>
+        <location filename="../../src/lib/cooperation/core/net/control/controlconfirmdialog.cpp" line="20"/>
+        <source>Phone control request</source>
+        <translation>手机控制请求</translation>
+    </message>
+    <message>
+        <location filename="../../src/lib/cooperation/core/net/control/controlconfirmdialog.cpp" line="26"/>
+        <source>“%1” requests to control this computer. Allow keyboard and mouse control?</source>
+        <translation>“%1”请求控制本机，是否允许键盘和鼠标控制？</translation>
+    </message>
+    <message>
+        <location filename="../../src/lib/cooperation/core/net/control/controlconfirmdialog.cpp" line="32"/>
+        <source>Reject</source>
+        <comment>button</comment>
+        <translation>拒绝</translation>
+    </message>
+    <message>
+        <location filename="../../src/lib/cooperation/core/net/control/controlconfirmdialog.cpp" line="33"/>
+        <source>Allow</source>
+        <comment>button</comment>
+        <translation>允许</translation>
+    </message>
+</context>
+<context>
     <name>cooperation_core::CooperationSearchEdit</name>
     <message>
         <location filename="../../src/lib/cooperation/core/gui/win/cooperationsearchedit.cpp" line="34"/>
@@ -637,6 +662,16 @@
         <location filename="../../src/lib/cooperation/core/gui/dialogs/settingdialog.cpp" line="362"/>
         <source>The device name must contain 1 to 63 characters</source>
         <translation>设备昵称必须介于1-63个字符之内</translation>
+    </message>
+    <message>
+        <location filename="../../src/lib/cooperation/core/gui/dialogs/settingdialog.cpp" line="277"/>
+        <source>Allow phone control</source>
+        <translation>允许手机控制</translation>
+    </message>
+    <message>
+        <location filename="../../src/lib/cooperation/core/gui/dialogs/settingdialog.cpp" line="280"/>
+        <source>A connected phone can use this computer's keyboard and mouse after you confirm the request on this computer</source>
+        <translation>已连接的手机在本机确认请求后，可使用本机的键盘和鼠标</translation>
     </message>
 </context>
 <context>

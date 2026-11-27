@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2024 UnionTech Software Technology Co., Ltd.
+// SPDX-FileCopyrightText: 2024 - 2026 UnionTech Software Technology Co., Ltd.
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -10,6 +10,7 @@
 #include <QDebug>
 #include <QElapsedTimer>
 #include <QMutexLocker>
+#include <QThread>
 
 using namespace cooperation_core;
 
@@ -458,28 +459,47 @@ void VncViewer ::closeEvent(QCloseEvent *event)
 void VncViewer::start()
 {
     DLOG << "Starting VNC connection to" << m_serverIp.c_str() << ":" << m_serverPort;
-    m_rfbCli = rfbGetClient(8, 3, 4);
-    m_rfbCli->format.depth = 32;
-    m_rfbCli->serverHost = strdup(m_serverIp.c_str());
-    m_rfbCli->serverPort = m_serverPort;
-    // m_rfbCli->appData.compressLevel = 9;
-    // m_rfbCli->appData.qualityLevel = 9;
-    // m_rfbCli->appData.scaleSetting = 1;
-    m_rfbCli->appData.forceTrueColour = TRUE;
-    m_rfbCli->appData.useRemoteCursor = FALSE;
-    m_rfbCli->appData.encodingsString = "tight ultra";
-    DLOG << "VNC client configured";
+    // During switch-back the phone tears down the RDP transport and restarts
+    // its VNC capture; a single connect can race that window and fail. Retry a
+    // few times before declaring the cast window lost (B6 20-cycle stability).
+    bool connected = false;
+    for (int attempt = 0; attempt < 5 && !connected; ++attempt) {
+        if (m_rfbCli) {
+            rfbClientCleanup(m_rfbCli);
+            m_rfbCli = nullptr;
+        }
+        m_rfbCli = rfbGetClient(8, 3, 4);
+        m_rfbCli->format.depth = 32;
+        m_rfbCli->serverHost = strdup(m_serverIp.c_str());
+        m_rfbCli->serverPort = m_serverPort;
+        // m_rfbCli->appData.compressLevel = 9;
+        // m_rfbCli->appData.qualityLevel = 9;
+        // m_rfbCli->appData.scaleSetting = 1;
+        m_rfbCli->appData.forceTrueColour = TRUE;
+        m_rfbCli->appData.useRemoteCursor = FALSE;
+        m_rfbCli->appData.encodingsString = "tight ultra";
+        DLOG << "VNC client configured, attempt:" << attempt + 1;
 
-    rfbClientSetClientData(m_rfbCli, nullptr, this);
+        rfbClientSetClientData(m_rfbCli, nullptr, this);
+        connected = rfbInitClient(m_rfbCli, 0, nullptr);
+        if (!connected) {
+            DLOG << "VNC connection attempt failed:" << attempt + 1;
+            QThread::msleep(200);
+        }
+    }
 
-    if (rfbInitClient(m_rfbCli, 0, nullptr)) {
-        m_connected = true;
-        DLOG << "VNC connection established successfully";
-    } else {
+    if (!connected) {
         DLOG << "Failed to establish VNC connection";
         m_connected = false;
+        if (m_rfbCli) {
+            rfbClientCleanup(m_rfbCli);
+            m_rfbCli = nullptr;
+        }
         return;
     }
+
+    m_connected = true;
+    DLOG << "VNC connection established successfully";
 
     DLOG << "VNC screen size:" << m_rfbCli->width << "x" << m_rfbCli->height;
 #ifdef HIDED_CURSOR

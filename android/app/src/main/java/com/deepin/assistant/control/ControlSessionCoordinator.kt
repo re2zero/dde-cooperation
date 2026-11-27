@@ -200,6 +200,11 @@ class ControlSessionController(
     // Whether the PC's VNC client is currently connected. After a control
     // session the window is closed, so switch-back waits for it to return.
     private val castClientActive: () -> Boolean = { false },
+    // Number of VNC clients on the phone's cast server. An unrelated client
+    // that was already connected must not be mistaken for the PC window
+    // reopening, so switch-back compares against a baseline instead of using
+    // the raw count.
+    private val castClientCount: () -> Int = { if (castClientActive()) 1 else 0 },
     // expiresAt is Unix epoch milliseconds (see protocol.md).
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
@@ -248,6 +253,10 @@ class ControlSessionController(
     private var wasCasting = false
     private var capturePaused = false
     private var tunnelStarted = false
+    // VNC clients connected when the PC's cast window closed, and whether a
+    // new one arrived during the switch-back window.
+    private var castClientBaseline = 0
+    private var castClientReconnected = false
     // Set once the PC accepts a 206 in this session; later 205s use ASK_QUIET.
     private var controlGrantedInSession = false
 
@@ -324,6 +333,11 @@ class ControlSessionController(
 
         scheduler.cancel(TIMER_CONNECT)
         scheduler.cancel(TIMER_RECONNECT)
+        // The PC closes its cast window now (RDP client up). Remember how many
+        // VNC clients existed so only a later reconnection counts as the cast
+        // window coming back.
+        castClientBaseline = castClientCount()
+        castClientReconnected = false
         setState(ControlState.CONTROLLING)
     }
 
@@ -372,6 +386,7 @@ class ControlSessionController(
         scheduler.cancel(TIMER_CONNECT)
         scheduler.cancel(TIMER_RECONNECT)
         setState(ControlState.STOPPING)
+        castClientReconnected = false
 
         jni.stopControl(id, ControlReason.SWITCH_BACK)
         launcher.finishRdp()
@@ -525,6 +540,7 @@ class ControlSessionController(
         scheduler.cancel(TIMER_RESULT)
         scheduler.cancel(TIMER_CONNECT)
         scheduler.cancel(TIMER_RECONNECT)
+        castClientReconnected = false
         launcher.finishRdp()
         stopTunnelIfNeeded()
         controlId = null
@@ -557,6 +573,7 @@ class ControlSessionController(
         scheduler.cancel(TIMER_RESULT)
         scheduler.cancel(TIMER_CONNECT)
         scheduler.cancel(TIMER_RECONNECT)
+        castClientReconnected = false
 
         if (sendCancel && id != null) {
             jni.cancelControl(id, error, stage)
@@ -608,7 +625,7 @@ class ControlSessionController(
         if (!name.isNullOrEmpty()) {
             jni.sendProjection(name, VNC_PORT, ASK_QUIET)
         }
-        if (castClientActive()) {
+        if (castClientReconnected || castClientCount() > castClientBaseline) {
             setState(ControlState.CAST)
             return
         }
@@ -624,6 +641,8 @@ class ControlSessionController(
 
     /** The PC's cast client reconnected; switch-back is complete. */
     fun onCastClientConnected() {
+        if (state != ControlState.STOPPING && state != ControlState.CAST_RESUMING) return
+        castClientReconnected = true
         if (state != ControlState.CAST_RESUMING) return
         scheduler.cancel(TIMER_CAST)
         setState(ControlState.CAST)
@@ -732,7 +751,7 @@ object ControlSessionCoordinator {
     private val controller =
         ControlSessionController(jni, capture, launcher, scheduler, tunnelPort = { service ->
             jni.startTunnelForward(service)
-        }, castClientActive = { MainService.hasVncClient() }).apply {
+        }, castClientCount = { MainService.vncClientCount() }).apply {
         listener = object : ControlSessionController.Listener {
             override fun onStateChanged(state: ControlState) {
                 externalListener?.onStateChanged(state)

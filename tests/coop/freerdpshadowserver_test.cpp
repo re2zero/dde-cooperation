@@ -13,8 +13,12 @@
 #include <QApplication>
 #include <QDateTime>
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QHostAddress>
 #include <QProcess>
 #include <QSignalSpy>
+#include <QTcpServer>
 #include <QTemporaryDir>
 
 using namespace cooperation_core::control;
@@ -69,6 +73,16 @@ TEST_F(FreeRdpShadowServerTest, StartGeneratesCertificateAndListensOnLoopback)
     EXPECT_EQ(startedSpy.count(), 1);
     EXPECT_TRUE(QDir(configDir.path() + QStringLiteral("/shadow")).exists());
 
+    // SEC-07: the generated shadow key must not be group/world readable even
+    // when the process umask is 0002.
+    const QFileInfo keyInfo(configDir.path() + QStringLiteral("/shadow/shadow.key"));
+    ASSERT_TRUE(keyInfo.exists());
+    const auto groupOrOther = QFileDevice::ReadGroup | QFileDevice::WriteGroup
+            | QFileDevice::ReadOther | QFileDevice::WriteOther;
+    EXPECT_EQ(keyInfo.permissions() & groupOrOther, QFileDevice::Permissions());
+    EXPECT_TRUE(keyInfo.permissions().testFlag(QFileDevice::ReadOwner));
+    EXPECT_TRUE(keyInfo.permissions().testFlag(QFileDevice::WriteOwner));
+
     // A second start must not leak a second listener.
     EXPECT_FALSE(server.start(config));
     EXPECT_EQ(server.lastError(), CONTROL_ALREADY_ACTIVE);
@@ -98,6 +112,33 @@ TEST_F(FreeRdpShadowServerTest, StartAcceptsQhdConfiguration)
     EXPECT_TRUE(isValidFingerprint(server.certificateFingerprint().toStdString()));
     server.stop();
     EXPECT_EQ(server.state(), RemoteControlServer::State::Idle);
+}
+
+// S-10: the first loopback port in the range is occupied, so the backend must
+// fall through to the next free one instead of failing with INTERNAL.
+TEST_F(FreeRdpShadowServerTest, SkipsOccupiedFirstPort)
+{
+    QTemporaryDir configDir;
+    ASSERT_TRUE(configDir.isValid());
+
+    QTcpServer occupied;
+    ASSERT_TRUE(occupied.listen(QHostAddress::LocalHost, 33900));
+
+    FreeRdpShadowServer server;
+    RemoteControlServer::Config config;
+    config.username = testUsername();
+    config.password = testPassword();
+    config.configPath = configDir.path();
+    config.screenSize = QSize(1920, 1080);
+
+    ASSERT_TRUE(server.start(config)) << errorName(server.lastError());
+    EXPECT_EQ(server.state(), RemoteControlServer::State::Listening);
+    EXPECT_NE(server.port(), 33900);
+    EXPECT_GE(server.port(), 33901);
+    EXPECT_LE(server.port(), 33999);
+
+    server.stop();
+    occupied.close();
 }
 
 TEST_F(FreeRdpShadowServerTest, RepeatedStartStopIsStable)
@@ -224,5 +265,51 @@ TEST_F(FreeRdpShadowServerTest, RejectsUnsupportedResolution)
 
     EXPECT_FALSE(server.start(config));
     EXPECT_EQ(server.lastError(), CONTROL_RESOLUTION_UNSUPPORTED);
+    EXPECT_EQ(server.state(), RemoteControlServer::State::Idle);
+}
+
+// SEC-02/SEC-10: the single credential is burned after authMaxAttempts wrong
+// logins; the server reports it so the state machine can stop the backend.
+TEST_F(FreeRdpShadowServerTest, ReportsAuthFailedAfterAttemptLimit)
+{
+    const QString client = qEnvironmentVariable("COO_TEST_FREERDP_CLIENT");
+    if (client.isEmpty())
+        GTEST_SKIP() << "set COO_TEST_FREERDP_CLIENT to an xfreerdp3 binary";
+
+    QTemporaryDir configDir;
+    ASSERT_TRUE(configDir.isValid());
+
+    FreeRdpShadowServer server;
+    RemoteControlServer::Config config;
+    config.username = testUsername();
+    config.password = testPassword();
+    config.configPath = configDir.path();
+    config.screenSize = QSize(1920, 1080);
+    config.authMaxAttempts = 3;
+
+    QSignalSpy connectedSpy(&server, &RemoteControlServer::clientConnected);
+    QSignalSpy authFailedSpy(&server, &RemoteControlServer::authFailed);
+    ASSERT_TRUE(server.start(config)) << errorName(server.lastError());
+
+    const QString endpoint = QStringLiteral("/v:127.0.0.1:%1").arg(server.port());
+    for (int attempt = 0; attempt < config.authMaxAttempts; ++attempt) {
+        QProcess wrong;
+        wrong.start(client, QStringList { endpoint, QStringLiteral("/u:") + config.username,
+                                          QStringLiteral("/p:wrong-password"),
+                                          QStringLiteral("/cert:ignore"),
+                                          QStringLiteral("/sec:tls"),
+                                          QStringLiteral("/size:800x600"),
+                                          QStringLiteral("/log-level:OFF") });
+        ASSERT_TRUE(wrong.waitForStarted(5000));
+        wrong.waitForFinished(8000);
+        if (wrong.state() != QProcess::NotRunning)
+            wrong.kill();
+    }
+
+    EXPECT_TRUE(authFailedSpy.wait(3000));
+    EXPECT_GE(authFailedSpy.count(), 1);
+    EXPECT_EQ(connectedSpy.count(), 0);
+
+    server.stop();
     EXPECT_EQ(server.state(), RemoteControlServer::State::Idle);
 }

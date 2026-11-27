@@ -81,6 +81,10 @@ class RdpActivity : AppCompatActivity(), LibFreeRDP.UIEventListener, LibFreeRDP.
     private var tlsRejected = false
     private var reconnectAttempts = 0
     private var keyboardVisible = false
+    // Graphics callbacks and the transport teardown run on different threads;
+    // once the session is no longer live there is nothing safe to copy.
+    @Volatile
+    private var connected = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -169,6 +173,7 @@ class RdpActivity : AppCompatActivity(), LibFreeRDP.UIEventListener, LibFreeRDP.
         if (closing) return
 
         tlsRejected = false
+        connected = false
         val instance = LibFreeRDP.newInstance(this)
         Log.i(TAG, "RDP connect: instance=$instance attempt=$reconnectAttempts")
         val newSession = SessionState(instance, buildBookmark())
@@ -195,6 +200,7 @@ class RdpActivity : AppCompatActivity(), LibFreeRDP.UIEventListener, LibFreeRDP.
     }
 
     private fun releaseSession() {
+        connected = false
         val current = session ?: return
         session = null
         LibFreeRDP.unregisterSession(current.instance)
@@ -203,7 +209,7 @@ class RdpActivity : AppCompatActivity(), LibFreeRDP.UIEventListener, LibFreeRDP.
     }
 
     private fun scheduleReconnect() {
-        if (closing) return
+        if (closing || isFinishing) return
         if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
             ControlSessionCoordinator.onRdpDisconnected(controlId, ControlError.SESSION_LOST)
             return
@@ -212,7 +218,7 @@ class RdpActivity : AppCompatActivity(), LibFreeRDP.UIEventListener, LibFreeRDP.
         reconnectAttempts++
         Log.i(TAG, "RDP reconnect scheduled (attempt $reconnectAttempts)")
         uiHandler.postDelayed({
-            if (closing) return@postDelayed
+            if (closing || isFinishing) return@postDelayed
             releaseSession()
             connectSession()
         }, RECONNECT_DELAY_MS)
@@ -349,9 +355,13 @@ class RdpActivity : AppCompatActivity(), LibFreeRDP.UIEventListener, LibFreeRDP.
     }
 
     override fun OnGraphicsUpdate(x: Int, y: Int, width: Int, height: Int) {
+        if (!connected) return
+        // Capture the session now: the queued copy must not land in a later
+        // session after a switch-back/reconnect replaced it.
+        val current = session ?: return
+        val surface = bitmap ?: return
         uiHandler.post {
-            val current = session ?: return@post
-            val surface = bitmap ?: return@post
+            if (!connected || session !== current) return@post
             LibFreeRDP.updateGraphics(current.instance, surface, x, y, width, height)
             sessionView.addInvalidRegion(Rect(x, y, x + width, y + height))
             sessionView.invalidateRegion()
@@ -423,6 +433,7 @@ class RdpActivity : AppCompatActivity(), LibFreeRDP.UIEventListener, LibFreeRDP.
 
     override fun OnConnectionSuccess(instance: Long) {
         Log.i(TAG, "RDP connected")
+        connected = true
         reconnectAttempts = 0
         uiHandler.post {
             ControlSessionCoordinator.onRdpConnected(controlId)
@@ -430,8 +441,12 @@ class RdpActivity : AppCompatActivity(), LibFreeRDP.UIEventListener, LibFreeRDP.
     }
 
     override fun OnConnectionFailure(instance: Long) {
+        connected = false
         val error = if (tlsRejected) ControlError.TLS_FAILED else ControlError.AUTH_FAILED
         Log.w(TAG, "RDP connect failed: $error")
+        // Switch-back already finished this activity; reconnecting here would
+        // only race the transport teardown with the next control session.
+        if (closing || isFinishing) return
         if (reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
             scheduleReconnect()
             return
@@ -442,6 +457,7 @@ class RdpActivity : AppCompatActivity(), LibFreeRDP.UIEventListener, LibFreeRDP.
     }
 
     override fun OnDisconnected(instance: Long) {
+        connected = false
         if (closing) return
         uiHandler.post {
             ControlSessionCoordinator.onRdpDisconnected(controlId, ControlError.SESSION_LOST)
@@ -451,7 +467,9 @@ class RdpActivity : AppCompatActivity(), LibFreeRDP.UIEventListener, LibFreeRDP.
 
     override fun OnPreConnect(instance: Long) = Unit
 
-    override fun OnDisconnecting(instance: Long) = Unit
+    override fun OnDisconnecting(instance: Long) {
+        connected = false
+    }
 
     private inner class PinchZoomListener : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         private var factor = 1.0f

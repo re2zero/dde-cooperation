@@ -10,12 +10,14 @@
 #include "lib/cooperation/core/net/networkutill_p.h"
 #include "lib/cooperation/core/net/compatwrapper.h"
 #include "lib/cooperation/core/net/cooconstrants.h"
+#include "lib/cooperation/core/net/control/phonecontrolmanager.h"
 #include "manager/sessionmanager.h"
 #include "manager/sessionproto.h"
 #include "utils/cooperationutil.h"
 #include "discover/discovercontroller.h"
 
 #include <gtest/gtest.h>
+#include <QCoreApplication>
 #include <QString>
 #include <QStringList>
 #include <QVariantMap>
@@ -405,6 +407,33 @@ TEST(NetworkUtilHandle, ConnectStatusPingout)
 {
     SessionStubScope ss;
     EXPECT_NO_FATAL_FAILURE(NetworkUtil::instance()->d->handleConnectStatus(EX_NETWORK_PINGOUT, "10.0.0.3"));
+}
+
+// The heartbeat path must also tear down an active control session. Without
+// this the shadow keeps the stale RDP client for ~39 s (B4 measurement) and a
+// re-issued 205 fails with connection limit [1].
+TEST(NetworkUtilHandle, ConnectStatusPingoutStopsActivePhoneControl)
+{
+    using cooperation_core::control::PhoneControlManager;
+    SessionStubScope ss;
+
+    auto *manager = PhoneControlManager::instance();
+    manager->onPeerDisconnected(QString());
+    manager->state_ = PhoneControlManager::State::Controlling;
+    manager->controlId_ = QStringLiteral("3f0c2a1e-8b7d-4c55-9a3e-7d2f6b1c9a40");
+    manager->peerIp_ = QStringLiteral("10.0.0.3");
+
+    NetworkUtil::instance()->setTunnelPeer(QStringLiteral("10.0.0.3"));
+    NetworkUtil::instance()->d->handleConnectStatus(EX_NETWORK_PINGOUT,
+                                                    QStringLiteral("10.0.0.3"));
+    QCoreApplication::processEvents();
+
+    EXPECT_EQ(manager->state_, PhoneControlManager::State::Idle);
+    EXPECT_TRUE(manager->currentControlId().isEmpty());
+    EXPECT_FALSE(manager->isControlling());
+
+    NetworkUtil::instance()->setTunnelPeer(QString());
+    manager->onPeerDisconnected(QString());
 }
 
 TEST(NetworkUtilHandle, ConnectStatusErrorNeg2)

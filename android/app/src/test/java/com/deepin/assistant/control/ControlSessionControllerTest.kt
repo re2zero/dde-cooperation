@@ -129,6 +129,7 @@ class ControlSessionControllerTest {
         clock: () -> Long,
         tunnelPort: (String) -> Int = { 33900 },
         castClientActive: () -> Boolean = { false },
+        castClientCount: () -> Int = { if (castClientActive()) 1 else 0 },
     ): ControlSessionController =
         ControlSessionController(
             jni = jni,
@@ -137,6 +138,7 @@ class ControlSessionControllerTest {
             scheduler = scheduler,
             tunnelPort = tunnelPort,
             castClientActive = castClientActive,
+            castClientCount = castClientCount,
             clock = clock,
             idGenerator = { controlId },
         ).also { controller ->
@@ -292,17 +294,39 @@ class ControlSessionControllerTest {
     }
 
     @Test
-    fun switchBack_completesImmediatelyIfCastClientStillConnected() {
-        controller = newController(clock = { NOW_MS }, castClientActive = { true })
+    fun switchBack_completesWhenCastClientReconnects() {
+        var clients = 1
+        controller = newController(clock = { NOW_MS }, castClientCount = { clients })
         startPending()
         controller.onRpcResult(206, acceptResult())
         controller.onRdpConnected(controlId)
 
+        // The PC cast window was replaced by a new VNC connection.
+        clients = 2
         controller.switchBackToCast()
 
         assertEquals(ControlState.CAST, controller.state)
         assertEquals(listOf(5900 to 12), jni.projections)
         assertFalse(scheduler.has("cast"))
+    }
+
+    @Test
+    fun switchBack_ignoresClientThatWasAlreadyConnected() {
+        var clients = 1
+        controller = newController(clock = { NOW_MS }, castClientCount = { clients })
+        startPending()
+        controller.onRpcResult(206, acceptResult())
+        controller.onRdpConnected(controlId)
+
+        // An unrelated VNC client was connected the whole time; it must not be
+        // mistaken for the PC reopening its cast window.
+        controller.switchBackToCast()
+
+        assertEquals(ControlState.CAST_RESUMING, controller.state)
+        assertTrue(scheduler.has("cast"))
+        clients = 2
+        controller.onCastClientConnected()
+        assertEquals(ControlState.CAST, controller.state)
     }
 
     @Test
@@ -322,10 +346,12 @@ class ControlSessionControllerTest {
 
     @Test
     fun secondControlUsesAskQuietAfterFirstGrant() {
-        controller = newController(clock = { NOW_MS }, castClientActive = { true })
+        var clients = 0
+        controller = newController(clock = { NOW_MS }, castClientCount = { clients })
         startPending()
         controller.onRpcResult(206, acceptResult())
         controller.onRdpConnected(controlId)
+        clients = 1
         controller.switchBackToCast()
         assertEquals(ControlState.CAST, controller.state)
 
@@ -335,7 +361,8 @@ class ControlSessionControllerTest {
 
     @Test
     fun twentySwitchesKeepAuthorizationAndStateConsistent() {
-        controller = newController(clock = { NOW_MS }, castClientActive = { true })
+        var clients = 0
+        controller = newController(clock = { NOW_MS }, castClientCount = { clients })
         repeat(20) {
             assertTrue(controller.requestControl("phone", wasCasting = true))
             controller.onRpcResult(205, """{"flag":20}""")
@@ -343,6 +370,7 @@ class ControlSessionControllerTest {
             controller.onRdpConnected(controlId)
             assertEquals(ControlState.CONTROLLING, controller.state)
 
+            clients++
             controller.switchBackToCast()
             assertEquals(ControlState.CAST, controller.state)
         }

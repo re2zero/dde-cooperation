@@ -103,6 +103,14 @@ TEST(PhoneHelper, CastConfirmSkippedOnlyForAuthorizedSameDevice)
     EXPECT_FALSE(PhoneHelper::canSkipCastConfirm(12, true, QString(), "10.0.0.1"));
 }
 
+TEST(PhoneHelper, CastConfirmIgnoresVncPortInProjectionHost)
+{
+    // Phone 201 puts "ip:port" into host; the session peer is a bare IP.
+    EXPECT_TRUE(PhoneHelper::canSkipCastConfirm(12, true, "10.0.0.1:5900", "10.0.0.1"));
+    EXPECT_TRUE(PhoneHelper::canSkipCastConfirm(12, true, "[::1]:5900", "::1"));
+    EXPECT_FALSE(PhoneHelper::canSkipCastConfirm(12, true, "10.0.0.2:5900", "10.0.0.1"));
+}
+
 // ===== onDisconnect(nullptr): 清 mobileInfo + emit disconnectMobile =====
 TEST(PhoneHelper, OnDisconnectNullResetsAndEmits)
 {

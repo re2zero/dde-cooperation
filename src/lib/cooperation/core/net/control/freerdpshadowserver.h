@@ -33,6 +33,11 @@ public:
     ControlError lastError() const override;
 
 private:
+    // Creates, initializes and starts a shadow instance on one loopback port.
+    // retryable is set when another port may succeed (the port was taken
+    // between the free-port probe and the actual bind).
+    bool startOnPort(quint16 port, bool *retryable);
+
     struct Impl;
     std::unique_ptr<Impl> d;
 };

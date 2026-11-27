@@ -232,4 +232,26 @@ struct MyInfoMessage {
     }
 };
 
+// SEC-06: login auth (the PIN / session token), the one-time RDP credential
+// and the certificate fingerprint must never reach a log stream. Strip those
+// fields before an RPC payload is logged.
+inline std::string redactSensitiveRpcFields(const std::string &payload)
+{
+    picojson::value value;
+    const std::string error = picojson::parse(value, payload);
+    if (!error.empty() || !value.is<picojson::object>())
+        return payload;
+
+    picojson::object &object = value.get<picojson::object>();
+    bool redacted = false;
+    for (const char *key : { "auth", "password", "certFingerprint" }) {
+        auto it = object.find(key);
+        if (it != object.end()) {
+            it->second = picojson::value("<redacted>");
+            redacted = true;
+        }
+    }
+    return redacted ? value.serialize() : payload;
+}
+
 #endif // SESSIONPROTO_H

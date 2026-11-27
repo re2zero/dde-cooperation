@@ -909,10 +909,15 @@ class MainService : Service() {
 
         /** Whether a VNC client (PC cast window) is currently connected. */
         fun hasVncClient(): Boolean {
+            return vncClientCount() > 0
+        }
+
+        /** Number of VNC clients connected to the cast server. */
+        fun vncClientCount(): Int {
             return try {
-                (instance?.mNumberOfClients ?: 0) > 0
+                instance?.mNumberOfClients ?: 0
             } catch (ignored: java.lang.Exception) {
-                false
+                0
             }
         }
 

@@ -847,13 +847,24 @@ Java_com_freerdp_freerdpcore_services_LibFreeRDP_freerdp_1update_1graphics(JNIEn
 	freerdp* inst = (freerdp*)instance;
 	rdpGdi* gdi;
 
-	if (!env || !cls || !inst)
+	if (!env || !cls || !inst || !inst->context)
 	{
 		WLog_FATAL(TAG, "(env=%p, cls=%p, instance=%lld", (void*)env, (void*)cls, instance);
 		return JNI_FALSE;
 	}
 
+	/*
+	 * A queued graphics update can reach the UI thread after the connection
+	 * thread has torn down GDI (switch-back while the RDP transport is still
+	 * failing). There is nothing to copy in that state; the next session
+	 * re-sends the full frame after it connects.
+	 */
 	gdi = inst->context->gdi;
+	if (!gdi || !gdi->primary_buffer)
+	{
+		WLog_WARN(TAG, "graphics update without an active GDI context");
+		return JNI_FALSE;
+	}
 
 	if ((ret = AndroidBitmap_getInfo(env, bitmap, &info)) < 0)
 	{

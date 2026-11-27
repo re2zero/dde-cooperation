@@ -25,6 +25,7 @@ Build-Depends:
  libx11-dev,
  libice-dev,
  libsm-dev,
+ freerdp3-dev,
  uuid-dev,
  libsystemd-dev,
  libqrencode-dev,

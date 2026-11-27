@@ -104,11 +104,34 @@ void PhoneHelper::onScreenMirroring(int flag, const QString &selfIp)
     processProjection(flag, selfIp);
 }
 
+namespace {
+// 201 from the phone carries "ip:port" in host (the advertised VNC endpoint),
+// while the session peer address is a bare IP. Compare addresses only; a
+// literal string compare would make every switch-back ask for confirmation.
+QString hostAddress(const QString &value)
+{
+    const QString text = value.trimmed();
+    if (text.startsWith('[')) {
+        const int end = text.indexOf(']');
+        if (end > 1)
+            return text.mid(1, end - 1);
+    }
+    const int first = text.indexOf(':');
+    if (first > 0 && first == text.lastIndexOf(':')) {
+        bool isPort = false;
+        text.mid(first + 1).toUShort(&isPort);
+        if (isPort)
+            return text.left(first);
+    }
+    return text;
+}
+}
+
 bool PhoneHelper::canSkipCastConfirm(int flag, bool grantedInSession,
                                      const QString &selfIp, const QString &deviceIp)
 {
     return flag == ASK_QUIET && grantedInSession
-            && !selfIp.isEmpty() && selfIp == deviceIp;
+            && !selfIp.isEmpty() && hostAddress(selfIp) == hostAddress(deviceIp);
 }
 
 void PhoneHelper::processProjection(int flag, const QString &selfIp)
