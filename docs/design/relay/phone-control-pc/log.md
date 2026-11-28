@@ -296,3 +296,15 @@
   - CI 外部 workflow 仍未执行 `ctest`；未跑完整 `dpkg-buildpackage`。
 - 门禁：G3 条件通过（1080p E2E + 1440p shadow 基准）；G4 go。
 - 下一棒：B7 ready（QA/发布）。
+
+## 2026-11-28 — B7 文档交付（技术调研报告）
+
+- 分支 `feature/phone-control-pc`，认领 `435d632f`，报告提交 `f5efed89`；base `9a3b8c9d`。
+- 交付 `report/手机控制PC-技术调研报告.html`：背景、现状、方案、实验验证、五性评估、小结；
+  13 张内联 SVG（现网链路、目标架构、PC/手机状态机、切换时序、隧道、安全层、测试金字塔、
+  CPU/内存/时延、五性雷达、接力时间线）。
+- 数据口径：汇总 B1–B6 交接与 `state.yaml`，未复跑代码测试；未测项在报告 §4.8 单列。
+- 结论：G1 进程内、G2 隧道、G3 条件通过、G4 go；X11 1080p 可发布，1440p 条件发布；
+  4K/Wayland/剪贴板/音频/多屏/公网不做。
+- B7 未完成：真机 PF-01–09/A-09/H.264/1440p 30 min、dpkg-buildpackage、CI ctest、
+  600 ms 双条件、T-08 并发。状态保持 `in_progress`，`next_actions` 已更新。
