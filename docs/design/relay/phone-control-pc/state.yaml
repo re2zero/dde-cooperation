@@ -1,13 +1,13 @@
 project: phone-control-pc
 protocol_version: 1
-updated_at: "2026-11-28T05:22:00+08:00"
+updated_at: "2026-11-28T10:02:01+08:00"
 current_baton: B7
-status: ready
+status: in_progress
 owner: zcode-main
 integration_branch: feature/phone-control-pc
 base_branch: master
-base_commit: 3531278d466e4d552eb0f814e38bb8a17fa2d836
-started_at: "2026-11-28T01:37:05+08:00"
+base_commit: 9a3b8c9d872da40938b4aee5caf56f13ee62429d
+started_at: "2026-11-28T10:02:01+08:00"
 last_commit: e0ca76ad
 last_good_commit: e0ca76ad
 
@@ -103,12 +103,13 @@ batons:
     acceptance: "真实 GUI 20 次切换、1080p 30 min、1440p shadow 基准、SEC-01..12、打包依赖通过；G3 条件通过（真机 1440p/H.264/中文输入留 B7）"
   B7:
     title: QA/发布
-    status: pending
-    owner: null
+    status: in_progress
+    owner: zcode-main
     branch: feature/phone-control-pc
     depends_on: [B6]
-    deliverable: 发布包 + 文档
-    acceptance: 冒烟/兼容通过
+    started_at: "2026-11-28T10:02:01+08:00"
+    deliverable: 技术调研报告 + 发布包 + 文档
+    acceptance: 报告评审通过；冒烟/兼容通过
 
 baseline:
   machine: "i7-10700 / 16 threads / Quadro P600 / X11"
