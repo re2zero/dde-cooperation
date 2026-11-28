@@ -1,0 +1,2348 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>手机控制 PC：基于 FreeRDP Shadow 的会话内「投屏 ↔ 控制」技术调研与验证</title>
+<meta name="description" content="dde-cooperation 手机控制 PC 技术调研报告：背景、现状、方案、实验验证、五性评估与小结。">
+<style>
+:root{
+  --ink:#16232e;
+  --ink-2:#243544;
+  --muted:#5d6d7c;
+  --faint:#8493a0;
+  --line:#d5dde5;
+  --line-2:#e7ecf0;
+  --paper:#ffffff;
+  --bg:#eef2f4;
+  --teal:#0b7468;
+  --teal-2:#0e8f80;
+  --teal-soft:#e0f2ef;
+  --navy:#1d3b5c;
+  --navy-soft:#e8eef5;
+  --amber:#a85a08;
+  --amber-soft:#fbf0e0;
+  --red:#a92c2c;
+  --red-soft:#fae9e9;
+  --green:#1c7a42;
+  --green-soft:#e6f4ea;
+  --maxw:1180px;
+  --serif:"Noto Serif CJK SC","Source Han Serif SC","Noto Serif CJK JP",serif;
+  --sans:"Noto Sans CJK SC","Source Han Sans SC","Noto Sans CJK JP","Microsoft YaHei",sans-serif;
+  --mono:"Source Han Mono SC","Noto Sans Mono CJK SC","DejaVu Sans Mono",monospace;
+  --radius:12px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--sans);
+  font-size:15.5px;
+  line-height:1.85;
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
+}
+a{color:var(--teal);text-decoration:none}
+a:hover{text-decoration:underline;text-underline-offset:3px}
+p{margin:0 0 16px}
+strong{font-weight:700;color:var(--ink)}
+small{font-size:12px}
+code{
+  font-family:var(--mono);
+  font-size:.86em;
+  background:#f2f5f6;
+  border:1px solid var(--line-2);
+  border-radius:4px;
+  padding:1px 5px;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+pre{
+  font-family:var(--mono);
+  font-size:12.5px;
+  line-height:1.7;
+  background:#101e28;
+  color:#d9e6ee;
+  border-radius:10px;
+  padding:16px 18px;
+  overflow-x:auto;
+  margin:18px 0;
+}
+pre code{background:none;border:none;padding:0;color:inherit;white-space:pre}
+
+/* ---------- reading progress ---------- */
+#progress{
+  position:fixed;top:0;left:0;height:3px;width:0;
+  background:linear-gradient(90deg,var(--teal),var(--teal-2));
+  z-index:100;transition:width .08s linear;
+}
+
+/* ---------- cover ---------- */
+.cover{
+  position:relative;
+  background:
+    radial-gradient(900px 520px at 82% 8%,rgba(14,143,128,.22),transparent 62%),
+    radial-gradient(700px 440px at 12% 92%,rgba(29,59,92,.55),transparent 60%),
+    linear-gradient(155deg,#0f2230 0%,#132b3b 52%,#0d1e2a 100%);
+  color:#f3f7f8;
+  overflow:hidden;
+}
+.cover::before{
+  content:"";position:absolute;inset:0;opacity:.28;
+  background-image:
+    linear-gradient(rgba(255,255,255,.05) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(255,255,255,.05) 1px,transparent 1px);
+  background-size:48px 48px;
+  mask-image:linear-gradient(180deg,rgba(0,0,0,.85),transparent 82%);
+}
+.cover-inner{
+  position:relative;max-width:var(--maxw);margin:0 auto;
+  padding:78px 34px 54px;
+}
+.eyebrow{
+  font-size:12px;letter-spacing:.18em;text-transform:uppercase;
+  color:#8fd8cd;font-weight:600;margin-bottom:26px;
+}
+.cover h1{
+  font-family:var(--serif);
+  font-weight:700;
+  font-size:clamp(44px,7vw,76px);
+  line-height:1.08;
+  letter-spacing:-.015em;
+  margin:0 0 18px;
+}
+.cover .subtitle{
+  font-family:var(--serif);
+  font-size:clamp(19px,2.4vw,25px);
+  line-height:1.55;
+  color:#c9dcdf;
+  max-width:820px;
+  margin:0 0 22px;
+}
+.cover .lede{
+  font-size:16px;line-height:1.9;color:#aec4c9;max-width:760px;margin:0 0 40px;
+}
+.cover .lede strong{color:#f0f7f6}
+.meta-grid{
+  display:grid;grid-template-columns:repeat(4,1fr);gap:18px;
+  border-top:1px solid rgba(255,255,255,.16);
+  padding-top:22px;max-width:980px;
+}
+.meta-grid .k{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#7fa6aa;margin-bottom:5px}
+.meta-grid .v{font-size:13.5px;color:#e4eff0;line-height:1.5}
+.kpi-grid{
+  display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:38px 0 8px;
+}
+.kpi{
+  border:1px solid rgba(255,255,255,.14);
+  background:rgba(255,255,255,.055);
+  border-radius:12px;
+  padding:18px 18px 16px;
+  backdrop-filter:blur(2px);
+}
+.kpi .num{
+  font-family:var(--serif);font-size:38px;line-height:1;font-weight:700;color:#fff;
+  letter-spacing:-.02em;
+}
+.kpi .unit{font-size:15px;color:#8fd8cd;font-weight:600;margin-left:3px}
+.kpi .label{font-size:12px;color:#a9c2c6;margin-top:9px;line-height:1.55}
+.kpi .gate{font-size:11px;color:#7fa6aa;margin-top:4px}
+.cover-note{
+  margin-top:26px;font-size:12px;color:#7f9ba0;line-height:1.7;max-width:900px;
+}
+.cover-note b{color:#a9c2c6}
+
+/* ---------- layout ---------- */
+.layout{
+  max-width:var(--maxw);margin:0 auto;
+  display:grid;grid-template-columns:216px minmax(0,1fr);
+  gap:58px;
+  padding:64px 34px 110px;
+}
+.toc{position:sticky;top:30px;align-self:start;font-size:12.5px;line-height:1.55}
+.toc-title{
+  font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--faint);
+  font-weight:700;margin:0 0 14px;padding-left:12px;
+}
+.toc ol{list-style:none;margin:0;padding:0;border-left:1px solid var(--line)}
+.toc li{margin:0}
+.toc a{
+  display:block;padding:5px 0 5px 12px;margin-left:-1px;
+  color:var(--muted);border-left:2px solid transparent;
+  transition:color .15s,border-color .15s;
+}
+.toc a:hover{color:var(--ink);text-decoration:none}
+.toc a.sub{padding-left:24px;font-size:11.5px;color:var(--faint)}
+.toc a.active{color:var(--teal);border-left-color:var(--teal);font-weight:600}
+.toc a.sub.active{color:var(--teal)}
+.content{min-width:0;max-width:880px}
+
+/* ---------- sections ---------- */
+section{scroll-margin-top:24px;margin:0 0 76px}
+section:last-of-type{margin-bottom:30px}
+.sec-head{border-top:1px solid var(--line);padding-top:26px;margin-bottom:26px}
+.sec-no{
+  font-family:var(--serif);font-size:13px;font-weight:700;color:var(--teal);
+  letter-spacing:.14em;text-transform:uppercase;margin-bottom:6px;
+}
+h2{
+  font-family:var(--serif);font-size:clamp(27px,3.2vw,34px);line-height:1.3;
+  margin:0;letter-spacing:-.01em;font-weight:700;
+}
+h3{
+  font-family:var(--serif);font-size:21px;line-height:1.45;margin:42px 0 14px;
+  font-weight:700;letter-spacing:-.005em;
+}
+h4{font-size:15.5px;line-height:1.55;margin:26px 0 8px;font-weight:700;color:var(--ink-2)}
+.lead{font-size:17.5px;line-height:1.9;color:var(--ink-2)}
+.sec-intro{font-size:16px;line-height:1.9;color:var(--muted);margin:12px 0 0;max-width:800px}
+
+/* ---------- callouts ---------- */
+.callout{
+  border-left:3px solid var(--teal);
+  background:var(--teal-soft);
+  padding:16px 20px;border-radius:0 8px 8px 0;
+  margin:22px 0;font-size:14px;line-height:1.8;
+}
+.callout.warn{border-left-color:var(--amber);background:var(--amber-soft)}
+.callout.risk{border-left-color:var(--red);background:var(--red-soft)}
+.callout.neutral{border-left-color:var(--navy);background:var(--navy-soft)}
+.callout b{color:var(--ink)}
+.callout p:last-child{margin-bottom:0}
+
+/* ---------- figures ---------- */
+figure{
+  margin:28px 0;background:var(--paper);
+  border:1px solid var(--line);border-radius:var(--radius);
+  padding:18px 18px 14px;
+}
+figure svg{display:block;width:100%;height:auto}
+figcaption{
+  font-size:12.5px;line-height:1.7;color:var(--muted);
+  border-top:1px solid var(--line-2);margin-top:12px;padding-top:10px;
+}
+figcaption b{color:var(--ink-2)}
+
+/* ---------- tables ---------- */
+.table-wrap{overflow-x:auto;margin:20px 0;border:1px solid var(--line);border-radius:10px;background:var(--paper)}
+table{width:100%;border-collapse:collapse;font-size:13px;line-height:1.65}
+th{
+  text-align:left;font-weight:700;color:var(--ink-2);
+  background:#f2f5f6;padding:10px 12px;border-bottom:1px solid var(--line);
+  white-space:nowrap;
+}
+td{padding:9px 12px;border-bottom:1px solid var(--line-2);vertical-align:top}
+td code{white-space:normal;overflow-wrap:anywhere}
+tr:last-child td{border-bottom:none}
+tbody tr:nth-child(even){background:#fafbfb}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.t-pass{color:var(--green);font-weight:700}
+.t-cond{color:var(--amber);font-weight:700}
+.t-fail{color:var(--red);font-weight:700}
+.t-muted{color:var(--muted)}
+
+/* ---------- score cards ---------- */
+.score-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:22px 0}
+.score{
+  background:var(--paper);border:1px solid var(--line);border-radius:12px;
+  padding:18px 18px 16px;
+}
+.score .top{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.score h4{margin:0;font-size:15px}
+.score .s{font-family:var(--serif);font-size:26px;font-weight:700;color:var(--teal);line-height:1}
+.score .s small{font-size:11px;color:var(--faint);font-weight:400}
+.score p{font-size:12.8px;line-height:1.75;color:var(--muted);margin:10px 0 0}
+.score .verdict{font-size:11.5px;font-weight:700;letter-spacing:.04em;margin-top:10px}
+.verdict.good{color:var(--green)}
+.verdict.cond{color:var(--amber)}
+.verdict.gap{color:var(--red)}
+
+/* ---------- misc ---------- */
+.tag{
+  display:inline-block;font-size:11px;line-height:1.4;padding:2px 8px;
+  border-radius:999px;background:var(--navy-soft);color:var(--navy);
+  font-weight:600;letter-spacing:.02em;white-space:nowrap;
+}
+.tag.green{background:var(--green-soft);color:var(--green)}
+.tag.amber{background:var(--amber-soft);color:var(--amber)}
+.tag.red{background:var(--red-soft);color:var(--red)}
+.tag.teal{background:var(--teal-soft);color:var(--teal)}
+.kv{display:grid;grid-template-columns:170px 1fr;gap:4px 16px;font-size:13.5px;margin:16px 0}
+.kv dt{color:var(--muted)}
+.kv dd{margin:0;color:var(--ink)}
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:18px 0}
+.two-col > div{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+.two-col h4{margin-top:0}
+.two-col p:last-child,.two-col ul:last-child{margin-bottom:0}
+ul,ol{margin:0 0 16px;padding-left:22px}
+li{margin:4px 0}
+.clean-list{list-style:none;padding-left:0}
+.clean-list li{padding-left:18px;position:relative}
+.clean-list li::before{content:"";position:absolute;left:0;top:.72em;width:6px;height:6px;border-radius:50%;background:var(--teal)}
+hr{border:none;border-top:1px solid var(--line);margin:36px 0}
+.footer{
+  background:#101e28;color:#8fa7ac;font-size:12px;line-height:1.8;
+  padding:38px 34px;
+}
+.footer-inner{max-width:var(--maxw);margin:0 auto;display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap}
+.footer b{color:#d9e6ee}
+.top-link{
+  position:fixed;right:22px;bottom:22px;z-index:20;
+  width:40px;height:40px;border-radius:50%;
+  background:var(--navy);color:#fff;border:none;cursor:pointer;
+  font-size:16px;line-height:40px;text-align:center;text-decoration:none;
+  opacity:0;pointer-events:none;transition:opacity .2s;
+}
+.top-link.show{opacity:.9;pointer-events:auto}
+.top-link:hover{background:var(--teal);text-decoration:none}
+
+/* ---------- responsive ---------- */
+@media (max-width:980px){
+  .layout{grid-template-columns:1fr;gap:0;padding-top:40px}
+  .toc{position:static;margin-bottom:40px;padding-bottom:20px;border-bottom:1px solid var(--line)}
+  .toc ol{columns:2;column-gap:24px}
+  .toc a{padding:4px 0 4px 12px}
+  .cover-inner{padding:58px 24px 44px}
+  .meta-grid,.kpi-grid{grid-template-columns:1fr 1fr}
+}
+@media (max-width:640px){
+  body{font-size:14.5px}
+  .layout{padding:34px 18px 70px}
+  .cover-inner{padding:46px 20px 36px}
+  .meta-grid,.kpi-grid{grid-template-columns:1fr}
+  .cover h1{font-size:40px}
+  .kpi .num{font-size:32px}
+  .score-grid,.two-col{grid-template-columns:1fr}
+  .toc ol{columns:1}
+  .kv{grid-template-columns:1fr;gap:2px 0}
+  .kv dt{margin-top:8px}
+}
+
+/* ---------- print ---------- */
+@media print{
+  body{background:#fff;font-size:10.5pt}
+  #progress,.toc,.top-link{display:none!important}
+  .cover{break-after:page;background:#0f2230!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .layout{display:block;max-width:none;padding:0 12mm}
+  .content{max-width:none}
+  section{break-inside:auto;margin-bottom:10mm}
+  h2,h3,h4{break-after:avoid}
+  figure,.callout,.score,.table-wrap{break-inside:avoid}
+  th,tbody tr{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  a{color:inherit}
+}
+</style>
+</head>
+<body>
+<div id="progress" aria-hidden="true"></div>
+
+<!-- ======================= COVER ======================= -->
+<header class="cover">
+  <div class="cover-inner">
+    <div class="eyebrow">dde-cooperation · 技术调研报告 · 2026-11-28</div>
+    <h1>手机控制 PC</h1>
+    <p class="subtitle">基于 FreeRDP Shadow 的会话内「投屏 ↔ 控制」技术调研与验证</p>
+    <p class="lede">在不新增入站端口、不改动现有投屏语义的前提下，把手机从「看得见 PC」推进到「控得到 PC」。本报告汇总 B1–B6 的冻结规范、实现方案、实测数据与门禁结论，并给出发布判断与剩余风险。</p>
+
+    <div class="meta-grid">
+      <div><div class="k">版本</div><div class="v">v1.0 / 评审稿</div></div>
+      <div><div class="k">分支</div><div class="v"><code>feature/phone-control-pc</code></div></div>
+      <div><div class="k">范围</div><div class="v">X11 · 1920×1080 / 2560×1440</div></div>
+      <div><div class="k">阶段</div><div class="v">B7 QA / 发布文档</div></div>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="num">17.6<span class="unit">%</span></div>
+        <div class="label">1080p 静态控制 CPU</div>
+        <div class="gate">门禁 ≤50% 单核</div>
+      </div>
+      <div class="kpi">
+        <div class="num">497–655<span class="unit">ms</span></div>
+        <div class="label">205 → 控制桌面（真实 GUI）</div>
+        <div class="gate">门禁 &lt;2 s</div>
+      </div>
+      <div class="kpi">
+        <div class="num">95.65<span class="unit">%</span></div>
+        <div class="label">1440p 静态 shadow CPU</div>
+        <div class="gate">门禁 ≤100%，余量偏小</div>
+      </div>
+      <div class="kpi">
+        <div class="num">12<span class="unit">/12</span></div>
+        <div class="label">安全项 SEC-01–12</div>
+        <div class="gate">代码 / 单测 / 现场检查</div>
+      </div>
+    </div>
+
+    <p class="cover-note"><b>数据口径：</b>本报告汇总 B1–B6 交接记录、<code>state.yaml</code> 与 B6 硬化报告中的实测值；报告编写时未重新执行测试。真机 1440p、H.264/MediaCodec、中文软键盘、输入延迟等未测项在 §4.8 明示，不与已验证结论混写。</p>
+  </div>
+</header>
+
+<div class="layout">
+  <!-- ======================= TOC ======================= -->
+  <nav class="toc" aria-label="目录">
+    <div class="toc-title">目录</div>
+    <ol>
+      <li><a href="#abstract">摘要与结论</a></li>
+      <li><a href="#background">1 背景</a></li>
+      <li><a href="#bg-cast" class="sub">1.2 现有投屏链路</a></li>
+      <li><a href="#bg-goals" class="sub">1.3 目标、非目标与验收</a></li>
+      <li><a href="#status">2 现状与可行性</a></li>
+      <li><a href="#status-feasibility" class="sub">2.1 预研结论</a></li>
+      <li><a href="#status-options" class="sub">2.2 方案选型</a></li>
+      <li><a href="#status-progress" class="sub">2.4 项目进展</a></li>
+      <li><a href="#design">3 方案设计</a></li>
+      <li><a href="#design-arch" class="sub">3.1 总体架构</a></li>
+      <li><a href="#design-protocol" class="sub">3.2 协议与定时器</a></li>
+      <li><a href="#design-state" class="sub">3.3 状态机</a></li>
+      <li><a href="#design-switch" class="sub">3.4 切换时序</a></li>
+      <li><a href="#design-tunnel" class="sub">3.5 隧道数据面</a></li>
+      <li><a href="#design-security" class="sub">3.6 安全设计</a></li>
+      <li><a href="#design-client" class="sub">3.7 客户端与构建</a></li>
+      <li><a href="#validation">4 实验验证</a></li>
+      <li><a href="#val-coverage" class="sub">4.2 测试覆盖</a></li>
+      <li><a href="#val-switch" class="sub">4.3 切换验证</a></li>
+      <li><a href="#val-perf" class="sub">4.4 性能</a></li>
+      <li><a href="#val-reliability" class="sub">4.5 可靠性与故障注入</a></li>
+      <li><a href="#val-security" class="sub">4.6 安全验证</a></li>
+      <li><a href="#val-gaps" class="sub">4.8 未验证项</a></li>
+      <li><a href="#five">5 五性评估</a></li>
+      <li><a href="#five-score" class="sub">5.2 评分与证据</a></li>
+      <li><a href="#summary">6 小结</a></li>
+      <li><a href="#sum-release" class="sub">6.2 发布建议</a></li>
+      <li><a href="#sum-lessons" class="sub">6.3 工程经验</a></li>
+      <li><a href="#appendix">附录</a></li>
+      <li><a href="#app-commits" class="sub">A 关键提交</a></li>
+      <li><a href="#app-repro" class="sub">B 复现命令</a></li>
+    </ol>
+  </nav>
+
+  <main class="content">
+
+  <!-- ======================= ABSTRACT ======================= -->
+  <section id="abstract">
+    <div class="sec-head">
+      <div class="sec-no">Executive Summary</div>
+      <h2>摘要与结论</h2>
+    </div>
+
+    <p class="lead">目标很明确：在手机与 PC 已经建立的同一条 51598 协同会话里，让手机既能「投屏到 PC」，也能在需要时切换为「控制 PC」，并且切换过程不重新申请录屏权限、不新增入站端口、不破坏旧版本兼容。</p>
+
+    <p>方案采用 <strong>FreeRDP Shadow</strong> 作为 PC 侧被控端：shadow 进程内嵌在 dde-cooperation，只监听 <code>127.0.0.1:33900–33999</code>；手机侧集成 <strong>aFreeRDP</strong> 作为 RDP 客户端；RDP 字节流复用既有会话隧道（服务 ID <code>rdp</code>）到手机本地回环端口。控制信令新增 <code>205–208</code> 四条会话消息，切回投屏复用 <code>201 + ASK_QUIET</code>，不改变 201–203 的既有语义。</p>
+
+    <div class="callout">
+      <p><b>核心结论：</b>FreeRDP Shadow 路线在 X11、1080p/1440p、单主屏、局域网场景下可行，B1–B6 已完成实现与验证；<b>G1 = 进程内嵌</b>、<b>G2 = 隧道唯一</b>、<b>G3 = 条件通过</b>、<b>G4 = GO</b>。发布建议见 §6.2：X11 1080p 可发布，1440p 条件发布，4K/Wayland/剪贴板/音频/多屏/公网不在本期。</p>
+    </div>
+
+    <h3>关键结果</h3>
+    <div class="two-col">
+      <div>
+        <h4>功能与稳定性</h4>
+        <ul class="clean-list">
+          <li>真实 PC GUI + 真实投屏窗口 20 次切换：<b>CYCLES_DONE 20</b>，无崩溃/ANR/重复 controlId/残留流。</li>
+          <li>第 2–20 轮 205→CONTROLLING <b>497–655 ms</b>，207→CAST <b>421–469 ms</b>，均低于 2 s 门禁。</li>
+          <li>20 次切换只申请 1 次 MediaProjection，后续无投屏/控制确认框。</li>
+          <li>1080p 控制 30 min：PC CPU <b>17.18–18.00%</b>（均值约 17.6%），PC RSS <b>+1.9 MB</b>。</li>
+        </ul>
+      </div>
+      <div>
+        <h4>质量门禁</h4>
+        <ul class="clean-list">
+          <li>PC：<code>coop_tests</code> 632 项（623 通过 / 9 跳过 / 0 失败）；<code>manager_tests</code> 126/126；真实 shadow 套件 9/9。</li>
+          <li>Android：<code>ControlSessionControllerTest</code> 25/25；<code>assembleDebug</code> 通过。</li>
+          <li>安全：SEC-01–12 全部通过；无 <code>0.0.0.0</code> RDP 监听；凭据/指纹日志脱敏。</li>
+          <li>1440p shadow 直连：静态 <b>95.65%</b>（≤100%）、局部变化 <b>159.33%</b>（≤250%）、RSS 144.1 MiB（≤500 MB）。</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="callout warn">
+      <p><b>必须同时看到的限制：</b>当前没有真机，1440p 端到端（含手机解码/隧道）、H.264/MediaCodec、中文软键盘、输入延迟、1440p 30 min 长稳尚未实测；<code>dpkg-buildpackage</code> 未完整执行；外部 CI 尚未接入 <code>ctest</code>；600 ms 极限切回节拍仍可复现 droidvnc-ng 回调滞后。上述项是 B7 的发布前收口清单，不因本报告的结论而消失。</p>
+    </div>
+  </section>
+
+  <!-- ======================= 1 BACKGROUND ======================= -->
+  <section id="background">
+    <div class="sec-head">
+      <div class="sec-no">01 · Background</div>
+      <h2>背景：从「看得见」到「控得到」</h2>
+    </div>
+
+    <p>dde-cooperation 是 UOS 的多设备协同组件，已经具备三条成熟链路：手机投屏到 PC、手机 ↔ PC 文件传输、PC ↔ PC 键鼠协同（barrier）。其中投屏链路的用户价值很直接——把手机画面放到 PC 的大屏上；但它只解决了「看」，没有解决「操作」。</p>
+
+    <p>真实场景里，「看」之后往往紧接着「控」：手机放在充电座或口袋里，用户想用手机临时操作 PC；演示时想把手机当触控板/键盘；远程协助时想让对方看到并操作自己的桌面。再装一个远程桌面应用会带来新的账号、新的端口、新的安全面，也割裂了现有的设备发现、扫码登录和会话管理。因此，把控制能力做进同一条会话，是产品上最自然、工程上也最可控的路径。</p>
+
+    <h3 id="bg-cast">1.1 现有投屏链路</h3>
+
+    <p>现有链路是「手机推流、PC 拉流」：Android 端用 droidvnc-ng（libvncserver）把 MediaProjection 采集到的画面编码为 VNC 帧；PC 端用 libvncclient 连接并在 <code>ScreenMirroringWindow</code> 中显示。信令走既有的 51598 会话协议，投屏申请/结果/停止对应 <code>201/202/203</code>。</p>
+
+    <figure>
+      <svg viewBox="0 0 920 390" role="img" aria-labelledby="fig1-title fig1-desc">
+        <title id="fig1-title">现有手机投屏链路</title>
+        <desc id="fig1-desc">手机端 MediaProjection 采集，经 droidvnc-ng VNC Server，通过 51598 TLS 会话把视频推送到 PC 的 libvncclient 与投屏窗口；PC 侧没有采集或输入注入能力，手机也不能操作 PC。</desc>
+        <defs>
+          <marker id="ar1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#0b7468"/>
+          </marker>
+          <marker id="ar1g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#8493a0"/>
+          </marker>
+        </defs>
+
+        <text x="20" y="24" font-family="Noto Sans CJK SC, sans-serif" font-size="13" font-weight="700" fill="#16232e">现状：手机投屏到 PC（只读）</text>
+
+        <!-- phone panel -->
+        <rect x="20" y="46" width="310" height="300" rx="14" fill="#ffffff" stroke="#d5dde5"/>
+        <text x="40" y="74" font-family="Noto Sans CJK SC, sans-serif" font-size="12" font-weight="700" fill="#1c7a42">手机 · UOS 助手</text>
+
+        <rect x="40" y="92" width="126" height="66" rx="8" fill="#e6f4ea" stroke="#b9dcc5"/>
+        <text x="103" y="119" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="12" fill="#16232e">MediaProjection</text>
+        <text x="103" y="137" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="11" fill="#5d6d7c">屏幕采集</text>
+
+        <rect x="186" y="92" width="122" height="66" rx="8" fill="#ffffff" stroke="#0b7468" stroke-width="1.4"/>
+        <text x="247" y="119" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="12" font-weight="700" fill="#0b7468">droidvnc-ng</text>
+        <text x="247" y="137" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="11" fill="#5d6d7c">VNC Server</text>
+
+        <line x1="166" y1="125" x2="182" y2="125" stroke="#0b7468" stroke-width="1.4" marker-end="url(#ar1)"/>
+        <text x="174" y="114" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.5" fill="#5d6d7c">帧</text>
+
+        <rect x="40" y="188" width="268" height="54" rx="8" fill="#f2f5f6" stroke="#d5dde5"/>
+        <text x="174" y="211" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="11.5" fill="#243544">Accessibility InputService</text>
+        <text x="174" y="228" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10.5" fill="#5d6d7c">手机本机辅助，不经过 PC</text>
+
+        <rect x="40" y="262" width="268" height="48" rx="8" fill="#f2f5f6" stroke="#d5dde5"/>
+        <text x="174" y="291" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="11.5" fill="#243544">MainService / MediaProjection token</text>
+
+        <!-- session -->
+        <rect x="360" y="46" width="200" height="300" rx="14" fill="#f7f9fa" stroke="#d5dde5" stroke-dasharray="5 4"/>
+        <text x="460" y="88" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="12" font-weight="700" fill="#1d3b5c">51598 协同会话</text>
+        <text x="460" y="107" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10.5" fill="#5d6d7c">TLS · 既有登录 / 发现 / RPC</text>
+
+        <!-- PC panel -->
+        <rect x="590" y="46" width="310" height="300" rx="14" fill="#ffffff" stroke="#d5dde5"/>
+        <text x="610" y="74" font-family="Noto Sans CJK SC, sans-serif" font-size="12" font-weight="700" fill="#1d3b5c">PC · dde-cooperation</text>
+
+        <rect x="610" y="92" width="268" height="66" rx="8" fill="#ffffff" stroke="#1d3b5c" stroke-width="1.4"/>
+        <text x="744" y="119" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="12" font-weight="700" fill="#1d3b5c">libvncclient</text>
+        <text x="744" y="137" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="11" fill="#5d6d7c">VNC 客户端</text>
+
+        <rect x="610" y="188" width="268" height="54" rx="8" fill="#e8eef5" stroke="#b9c9dc"/>
+        <text x="744" y="211" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="11.5" fill="#1d3b5c">ScreenMirroringWindow</text>
+        <text x="744" y="228" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10.5" fill="#5d6d7c">投屏窗口（只显示）</text>
+
+        <rect x="610" y="262" width="268" height="48" rx="8" fill="#fbf0e0" stroke="#e6c79b"/>
+        <text x="744" y="291" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="11.5" font-weight="700" fill="#a85a08">无采集 / 无输入注入能力</text>
+
+        <!-- video path -->
+        <line x1="308" y1="125" x2="610" y2="125" stroke="#0b7468" stroke-width="1.8" marker-end="url(#ar1)"/>
+        <rect x="365" y="132" width="190" height="24" rx="12" fill="#ffffff" stroke="#0b7468" stroke-width="1"/>
+        <text x="460" y="149" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10.5" fill="#0b7468">VNC 视频流（单向）</text>
+
+        <!-- missing control path -->
+        <line x1="330" y1="215" x2="590" y2="215" stroke="#8493a0" stroke-width="1.3" stroke-dasharray="4 5" marker-end="url(#ar1g)"/>
+        <text x="460" y="205" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10.5" font-weight="700" fill="#a92c2c">无控制通道</text>
+        <line x1="452" y1="208" x2="468" y2="222" stroke="#a92c2c" stroke-width="1.5"/>
+        <line x1="468" y1="208" x2="452" y2="222" stroke="#a92c2c" stroke-width="1.5"/>
+
+        <text x="20" y="372" font-family="Noto Sans CJK SC, sans-serif" font-size="11" fill="#5d6d7c">投屏是单向数据面：手机采集 → PC 显示。PC 既不采集桌面，也不向手机注入输入，因此无法在此链路上直接扩展出「控制」。</text>
+      </svg>
+      <figcaption><b>图 1</b>　现有投屏链路与能力空白。投屏链路已经解决了采集、编码、会话传输和窗口显示，但没有 PC 桌面采集、输入注入和控制信令。</figcaption>
+    </figure>
+
+    <p>从图 1 可以看出，「控制」并不是在现有 VNC 链路上加一个方向就能完成：手机需要看到 PC 的桌面（PC 侧采集 + 编码），PC 需要接收手机的触摸/键盘（输入注入），双方还需要一条带认证、带超时、能回退的控制信令。这正是本项目要补的三块能力。</p>
+
+    <h3 id="bg-goals">1.2 目标、非目标与验收</h3>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:20%">维度</th><th>本期目标</th><th>本期不做</th></tr></thead>
+        <tbody>
+          <tr><td><b>平台</b></td><td>PC 端 X11（DDE / UOS V25），单主屏</td><td>Wayland / treeland；多显示器选择</td></tr>
+          <tr><td><b>分辨率</b></td><td>1920×1080、2560×1440，原生分辨率</td><td>3840×2160、高刷、服务端缩放</td></tr>
+          <tr><td><b>交互</b></td><td>触摸点击/拖动、滚轮、硬件键、软键盘、中文输入</td><td>剪贴板、音频、RDP 文件传输</td></tr>
+          <tr><td><b>网络</b></td><td>同一局域网，复用 51598 会话与隧道</td><td>公网穿透、直连 RDP、端口映射</td></tr>
+          <tr><td><b>切换</b></td><td>投屏 ↔ 控制互斥切换；失败回退投屏；同一会话免重复授权</td><td>双流并行、控制中继续投屏</td></tr>
+          <tr><td><b>兼容</b></td><td>201–203 语义不变；旧 PC 收到 205 安全忽略；旧手机不受影响</td><td>改变既有投屏/传输/协同路径</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p>验收指标沿用设计文档：1080p 典型 CPU ≤50% 单核、全屏变化 ≤200%；1440p 静态 ≤100%、局部变化 ≤250%；PC RSS ≤300 MB（1080p）/≤500 MB（1440p）；输入延迟 &lt;100 ms（LAN）；切换 &lt;2 s；20 次切换无泄漏、无重复 MediaProjection 授权；断网 &lt;5 s 回退；无入站 RDP 端口；投屏/传输/协同回归全过。需要注意，<b>输入延迟</b>是唯一没有在模拟器上闭环的指标，原因见 §4.8。</p>
+
+    <div class="callout neutral">
+      <p><b>兼容性底线：</b>不修改 <code>APPLY_PROJECTION</code> 的语义。控制消息使用新的 mask 205–208；旧版本对未知 mask 返回空响应，新手机据此判定 <code>UNSUPPORTED</code> 并回到投屏，不重试、不刷日志。切回投屏复用 201，但只对「同一会话、同一设备、已授权」的场景使用 <code>ASK_QUIET</code>，未授权时仍然弹确认框。</p>
+    </div>
+  </section>
+
+  <!-- ======================= 2 STATUS ======================= -->
+  <section id="status">
+    <div class="sec-head">
+      <div class="sec-no">02 · Current State</div>
+      <h2>现状与可行性：哪些路走得通，哪些是硬约束</h2>
+    </div>
+
+    <p>在写代码之前，项目先做了一轮针对 UOS V25 仓库 FreeRDP 3.22.0 的预研：能否在进程内嵌 shadow、X11 下能否采集和注入、认证怎么走、手机端 aFreeRDP 能否复用、4K/Wayland 的边界在哪里。预研结论直接决定了后面的架构和范围。</p>
+
+    <h3 id="status-feasibility">2.1 预研结论</h3>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:17%">问题</th><th style="width:30%">实测 / 事实</th><th>对方案的影响</th></tr></thead>
+        <tbody>
+          <tr><td><b>版本与组件</b></td><td>UOS V25 仓库 FreeRDP <b>3.22.0</b>；<code>freerdp3-shadow-x11</code>、<code>freerdp3-dev</code>、<code>winpr3-utils</code> 可用</td><td>PC 端可直接链接 shadow；Debian 包增加 <code>freerdp3-dev</code> 构建依赖</td></tr>
+          <tr><td><b>Shadow 启停</b></td><td>监听约 <b>74 ms</b>；RDP 客户端 &lt;1 s 连上；XTest 注入验证：客户端 (100,100) → 目标指针 (100,100)</td><td>进程内嵌可行；G1 默认选进程内</td></tr>
+          <tr><td><b>认证</b></td><td>NLA + SAM v1 可用；NLA + SAM v2 MIC 校验失败；TLS + 自定义 <code>Authenticate</code> 仅在关闭 NLA 时生效</td><td>冻结 D4：TLS + 自定义回调，关闭 NLA/RDP security</td></tr>
+          <tr><td><b>剪贴板 / 音频</b></td><td>3.22 shadow 有 rdpsnd/audin，<b>无 cliprdr</b>；master 有 <code>shadow_cliprdr.c</code>，需回移</td><td>剪贴板、音频本期不做</td></tr>
+          <tr><td><b>缩放</b></td><td>shadow 无服务端缩放下采样，客户端桌面等于 PC 屏幕原生分辨率</td><td>只支持 1080p/1440p，&gt;1440p 拒绝</td></tr>
+          <tr><td><b>X11 后端</b></td><td>3.22 中 XShm/XDamage 硬关闭（<code>use_xshm/use_xdamage = FALSE</code>），16 fps 全屏 <code>XGetImage</code> 轮询</td><td>1440p 静态 CPU 偏高；4K 不可行</td></tr>
+          <tr><td><b>性能基线</b></td><td>1080p 静态 ≈23%、全屏变化 ≈168%；1440p 静态 ≈57%；4K ≈445%、RSS ≈850 MB</td><td>2K 纳入范围；4K 排除；1440p 需真机复核</td></tr>
+          <tr><td><b>Android 客户端</b></td><td>aFreeRDP <code>freeRDPCore</code> 可复用（39 个 Java 文件，约 374 KB）；默认 <code>WITH_MEDIACODEC=0</code>，可开启</td><td>不重写 RDP 客户端；补 JNI、证书固定、输入法和隧道</td></tr>
+          <tr><td><b>Wayland</b></td><td>treeland 0.11 有 capture 协议（<code>treeland-capture-unstable-v1</code>、wlr-screencopy），但无虚拟键盘/指针协议；DDE portal 未暴露 ScreenCast/RemoteDesktop</td><td>输入注入是硬阻塞；本期限定 X11</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout warn">
+      <p><b>四个硬约束：</b>① X11 后端关闭 XShm/XDamage，1440p 静态 CPU 余量小；② 无服务端缩放，客户端必须按 PC 原生分辨率渲染；③ NLA v2 不可用，认证走 TLS + 自定义回调；④ Wayland 没有可用的虚拟键鼠通道，本期不能承诺。它们不是实现细节，而是决定范围的产品约束。</p>
+    </div>
+
+    <h3 id="status-options">2.2 方案选型：为什么是 FreeRDP Shadow</h3>
+
+    <p>「让手机控制 PC」至少有三种工程路径。三条路都能做，但成本、复用度和安全面差别很大。</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:16%">方案</th><th>复用度</th><th>输入 / 采集</th><th>安全与网络</th><th>主要代价</th><th style="width:10%">结论</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><b>FreeRDP Shadow</b></td>
+            <td>PC 用成熟 RDP 服务端；手机复用 aFreeRDP 客户端库</td>
+            <td>shadow X11 后端直接采集；XTest 注入，键鼠/触摸映射完整</td>
+            <td>TLS + 一次性凭据 + 证书固定；只监听回环，走既有会话隧道</td>
+            <td>1440p 静态 CPU 余量小；3.22 无剪贴板；4K 不可行</td>
+            <td><span class="tag green">选用</span></td>
+          </tr>
+          <tr>
+            <td><b>VNC 反向</b></td>
+            <td>复用 VNC 生态；但 PC 需要 VNC 服务端，手机需要 VNC 客户端</td>
+            <td>PC 侧 x11vnc 类服务端 + XTest；手机端需新增 viewer</td>
+            <td>VNC 认证能力弱，通常需额外 TLS/隧道封装</td>
+            <td>手机端要维护第二套 viewer；协议扩展与输入语义自建</td>
+            <td><span class="tag amber">备选</span></td>
+          </tr>
+          <tr>
+            <td><b>自定义 H.264 流</b></td>
+            <td>可复用现有采集/编码经验，但控制与传输全部自建</td>
+            <td>PC 需新增采集、硬件编码、输入注入；手机需解码/渲染</td>
+            <td>需自建认证、加密、重连、拥塞控制</td>
+            <td>工作量最大；跨平台/跨机型适配成本高；短期不可控</td>
+            <td><span class="tag red">不做</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p>选 FreeRDP 的核心理由不是「性能最好」，而是 <b>它是三者中唯一同时提供成熟服务端、成熟客户端、TLS、输入注入和可复用 Android 库的组合</b>。自定义 H.264 在带宽上可能更优，但会把项目从「集成 + 硬化」变成「自研远程桌面协议」，风险和周期都不匹配本期目标。VNC 反向则需要 PC 侧新增服务端、手机侧新增 viewer，等于把现有投屏链路的角色倒过来再维护一套，复用度反而最低。</p>
+
+    <h3 id="status-scope">2.3 范围收敛与门禁</h3>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:9%">门禁</th><th style="width:24%">决策点</th><th>结论</th><th style="width:12%">责任棒</th></tr></thead>
+        <tbody>
+          <tr><td><b>G1</b></td><td>进程内嵌 shadow vs helper 进程</td><td><b>进程内嵌</b>。1080p 30 min 控制 PC RSS +1.9 MB，当前可接受；接口保持后端无关，未来可切 helper 而不改协议</td><td>B2 / B6</td></tr>
+          <tr><td><b>G2</b></td><td>会话隧道 vs 直连 RDP</td><td><b>隧道唯一</b>。RDP 只监听 <code>127.0.0.1</code>，手机只连隧道本地端口；不新增入站端口，不做直连</td><td>B4</td></tr>
+          <tr><td><b>G3</b></td><td>1080p/1440p 性能是否达标</td><td><b>条件通过</b>。1080p E2E + 30 min、1440p shadow 基准通过；真机 1440p/H.264/输入延迟留 B7</td><td>B5 / B6</td></tr>
+          <tr><td><b>G4</b></td><td>GO/NO-GO 进入实现</td><td><b>GO</b>。B1 规范评审通过后释放 B2/B3/B4</td><td>B1</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 id="status-progress">2.4 项目进展</h3>
+
+    <p>项目采用「本机接力」而不是 multica 任务：<code>state.yaml</code> 是唯一状态源，<code>log.md</code> 只追加，B1–B7 每棒独立认领/交接。B1 冻结协议、状态机、接口和测试矩阵；B2/B3/B4 均只依赖 B1，可并行；B5 合入后做切换联调；B6 做性能、安全和打包硬化；B7 做 QA/发布。截至本报告，B1–B6 已完成，B7 处于文档与发布收口阶段。</p>
+
+    <figure>
+      <svg viewBox="0 0 1000 320" role="img" aria-labelledby="fig2-title fig2-desc">
+        <title id="fig2-title">B1–B7 接力时间线</title>
+        <desc id="fig2-desc">B1 规范冻结，B2 PC 服务端，B3 Android 客户端，B4 隧道，B5 切换联调，B6 硬化，B7 QA 与发布；G4/G2 在 B1 决策，G1 在 B2，G3 在 B6 条件通过。</desc>
+        <defs>
+          <marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#0b7468"/>
+          </marker>
+        </defs>
+
+        <text x="20" y="26" font-family="Noto Sans CJK SC, sans-serif" font-size="13" font-weight="700" fill="#16232e">接力执行时间线（本地分支，非人力工期估算）</text>
+
+        <!-- timeline -->
+        <line x1="60" y1="168" x2="850" y2="168" stroke="#0b7468" stroke-width="3"/>
+        <line x1="850" y1="168" x2="940" y2="168" stroke="#8493a0" stroke-width="2" stroke-dasharray="5 5"/>
+
+        <!-- gate diamonds -->
+        <g font-family="Noto Sans CJK SC, sans-serif" font-size="10.5" fill="#a85a08">
+          <path d="M120 96 l13 13 l-13 13 l-13 -13 z" fill="#fbf0e0" stroke="#a85a08"/>
+          <text x="120" y="114" text-anchor="middle" font-weight="700">G4</text>
+          <text x="120" y="78" text-anchor="middle" fill="#5d6d7c">GO / G2 隧道</text>
+          <path d="M265 96 l13 13 l-13 13 l-13 -13 z" fill="#fbf0e0" stroke="#a85a08"/>
+          <text x="265" y="114" text-anchor="middle" font-weight="700">G1</text>
+          <text x="265" y="78" text-anchor="middle" fill="#5d6d7c">进程内嵌</text>
+          <path d="M745 96 l13 13 l-13 13 l-13 -13 z" fill="#fbf0e0" stroke="#a85a08"/>
+          <text x="745" y="114" text-anchor="middle" font-weight="700">G3</text>
+          <text x="745" y="78" text-anchor="middle" fill="#5d6d7c">条件通过</text>
+        </g>
+
+        <!-- nodes -->
+        <g font-family="Noto Sans CJK SC, sans-serif">
+          <circle cx="90" cy="168" r="7" fill="#0b7468"/>
+          <text x="90" y="196" text-anchor="middle" font-size="11.5" font-weight="700" fill="#16232e">B1</text>
+          <text x="90" y="212" text-anchor="middle" font-size="10.5" fill="#5d6d7c">规范冻结</text>
+          <text x="90" y="227" text-anchor="middle" font-size="9.5" fill="#8493a0">11-27</text>
+
+          <circle cx="225" cy="168" r="7" fill="#0b7468"/>
+          <text x="225" y="196" text-anchor="middle" font-size="11.5" font-weight="700" fill="#16232e">B2</text>
+          <text x="225" y="212" text-anchor="middle" font-size="10.5" fill="#5d6d7c">PC 服务端</text>
+          <text x="225" y="227" text-anchor="middle" font-size="9.5" fill="#8493a0">11-27</text>
+
+          <circle cx="360" cy="168" r="7" fill="#0b7468"/>
+          <text x="360" y="196" text-anchor="middle" font-size="11.5" font-weight="700" fill="#16232e">B3</text>
+          <text x="360" y="212" text-anchor="middle" font-size="10.5" fill="#5d6d7c">Android 客户端</text>
+          <text x="360" y="227" text-anchor="middle" font-size="9.5" fill="#8493a0">11-27</text>
+
+          <circle cx="495" cy="168" r="7" fill="#0b7468"/>
+          <text x="495" y="196" text-anchor="middle" font-size="11.5" font-weight="700" fill="#16232e">B4</text>
+          <text x="495" y="212" text-anchor="middle" font-size="10.5" fill="#5d6d7c">Android 隧道</text>
+          <text x="495" y="227" text-anchor="middle" font-size="9.5" fill="#8493a0">11-27</text>
+
+          <circle cx="630" cy="168" r="7" fill="#0b7468"/>
+          <text x="630" y="196" text-anchor="middle" font-size="11.5" font-weight="700" fill="#16232e">B5</text>
+          <text x="630" y="212" text-anchor="middle" font-size="10.5" fill="#5d6d7c">切换联调</text>
+          <text x="630" y="227" text-anchor="middle" font-size="9.5" fill="#8493a0">11-28</text>
+
+          <circle cx="765" cy="168" r="7" fill="#0b7468"/>
+          <text x="765" y="196" text-anchor="middle" font-size="11.5" font-weight="700" fill="#16232e">B6</text>
+          <text x="765" y="212" text-anchor="middle" font-size="10.5" fill="#5d6d7c">硬化</text>
+          <text x="765" y="227" text-anchor="middle" font-size="9.5" fill="#8493a0">11-28</text>
+
+          <circle cx="900" cy="168" r="7" fill="#ffffff" stroke="#8493a0" stroke-width="2"/>
+          <text x="900" y="196" text-anchor="middle" font-size="11.5" font-weight="700" fill="#5d6d7c">B7</text>
+          <text x="900" y="212" text-anchor="middle" font-size="10.5" fill="#5d6d7c">QA / 发布</text>
+          <text x="900" y="227" text-anchor="middle" font-size="9.5" fill="#8493a0">进行中</text>
+        </g>
+
+        <text x="20" y="284" font-family="Noto Sans CJK SC, sans-serif" font-size="10.8" fill="#5d6d7c">B2/B3/B4 均只依赖 B1，可并行；B5 前合入集成分支。实际为本地接力执行，日历时间不等于人力工期。B1–B6 至本报告时均已完成交接，B7 正在收口。</text>
+      </svg>
+      <figcaption><b>图 2</b>　B1–B7 接力时间线与门禁位置。门禁 G1/G2/G3/G4 的结论已分别落到架构、隧道、性能与发布判断中。</figcaption>
+    </figure>
+  </section>
+
+  <!-- ======================= 3 DESIGN ======================= -->
+  <section id="design">
+    <div class="sec-head">
+      <div class="sec-no">03 · Design</div>
+      <h2>方案设计：一条会话，两条数据面，五条不变量</h2>
+    </div>
+
+    <p>方案的核心是把「投屏」和「控制」做成同一会话内互斥的两种模式：投屏继续走 VNC，控制走 RDP；两者不并行，切换时只交换模式，不销毁 MediaProjection、不重新登录、不新增端口。为了让这个交换在异常路径上也可控，设计上先冻结了五条不变量，再倒推消息、状态机和接口。</p>
+
+    <div class="callout">
+      <p><b>五条不变量：</b>① 投屏与控制任一时刻只有一个活动；② 同一会话同一时刻只有一个 <code>controlId</code>；③ 停止/失败先做本地清理，再尽力通知对端；④ 控制链路任一步失败都回退投屏；⑤ MediaProjection / MainService 不销毁，控制只断 VNC 客户端、暂停采集。</p>
+    </div>
+
+    <h3 id="design-arch">3.1 总体架构</h3>
+
+    <p>PC 侧新增 <code>PhoneControlManager</code> 作为控制状态机，向下依赖后端抽象 <code>RemoteControlServer</code>，当前实现是进程内嵌的 <code>FreeRdpShadowServer</code>；shadow 只监听回环，隧道服务 <code>rdp</code> 把回环端口映射到手机本地端口。手机侧新增 <code>ControlSessionCoordinator</code> 管理 205–208 和定时器，<code>RdpActivity</code> 承载 aFreeRDP 的 <code>SessionView</code>，<code>MainService</code> 保持 MediaProjection token 与 VNC 服务。</p>
+
+    <figure>
+      <svg viewBox="0 0 1060 690" role="img" aria-labelledby="fig3-title fig3-desc">
+        <title id="fig3-title">手机控制 PC 目标架构</title>
+        <desc id="fig3-desc">手机侧投屏模式使用 MediaProjection 与 droidvnc-ng，控制模式使用 aFreeRDP 与 ControlSessionCoordinator，共享 MainService 与隧道拨号；PC 侧投屏使用 libvncclient 与投屏窗口，控制使用 PhoneControlManager、RemoteControlServer、FreeRdpShadowServer 与 X11；两者通过 51598 会话的 VNC 流、205-208 RPC 和 RDP 隧道流连接。</desc>
+        <defs>
+          <marker id="ar3t" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#0b7468"/>
+          </marker>
+          <marker id="ar3n" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#1d3b5c"/>
+          </marker>
+          <marker id="ar3a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#a85a08"/>
+          </marker>
+          <marker id="ar3t2" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M10,0 L0,5 L10,10 z" fill="#0b7468"/>
+          </marker>
+          <marker id="ar3n2" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M10,0 L0,5 L10,10 z" fill="#1d3b5c"/>
+          </marker>
+        </defs>
+
+        <text x="20" y="26" font-family="Noto Sans CJK SC, sans-serif" font-size="13" font-weight="700" fill="#16232e">目标架构：同一 51598 会话内的投屏 / 控制双模式</text>
+
+        <!-- phone panel -->
+        <rect x="20" y="50" width="390" height="570" rx="14" fill="#ffffff" stroke="#d5dde5"/>
+        <text x="40" y="78" font-family="Noto Sans CJK SC, sans-serif" font-size="12.5" font-weight="700" fill="#1c7a42">手机 · UOS 助手（Android）</text>
+
+        <rect x="38" y="94" width="354" height="154" rx="10" fill="#f5fbf7" stroke="#cfe6d6"/>
+        <text x="54" y="116" font-family="Noto Sans CJK SC, sans-serif" font-size="11.5" font-weight="700" fill="#1c7a42">投屏模式（与控制互斥）</text>
+        <rect x="54" y="128" width="150" height="54" rx="7" fill="#e6f4ea" stroke="#b9dcc5"/>
+        <text x="129" y="151" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="11" fill="#16232e">MediaProjection</text>
+        <text x="129" y="168" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#5d6d7c">VirtualDisplay 采集</text>
+        <rect x="222" y="128" width="154" height="54" rx="7" fill="#ffffff" stroke="#0b7468" stroke-width="1.3"/>
+        <text x="299" y="151" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="11" font-weight="700" fill="#0b7468">droidvnc-ng</text>
+        <text x="299" y="168" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#5d6d7c">VNC Server</text>
+        <line x1="204" y1="155" x2="218" y2="155" stroke="#0b7468" stroke-width="1.3" marker-end="url(#ar3t)"/>
+        <text x="54" y="204" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#5d6d7c">控制建立后：断开 VNC 客户端、暂停 VirtualDisplay，token 保留</text>
+
+        <rect x="38" y="262" width="354" height="190" rx="10" fill="#f2fbf9" stroke="#c5e5df"/>
+        <text x="54" y="284" font-family="Noto Sans CJK SC, sans-serif" font-size="11.5" font-weight="700" fill="#0b7468">控制模式（与投屏互斥）</text>
+        <rect x="54" y="296" width="322" height="44" rx="7" fill="#e0f2ef" stroke="#9fd3ca"/>
+        <text x="70" y="323" font-family="Noto Sans CJK SC, sans-serif" font-size="10.8" font-weight="700" fill="#0b7468">ControlSessionCoordinator　205–208 / 定时器 / 回退</text>
+        <rect x="54" y="356" width="150" height="58" rx="7" fill="#ffffff" stroke="#0b7468" stroke-width="1.3"/>
+        <text x="129" y="380" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="11" font-weight="700" fill="#0b7468">aFreeRDP Client</text>
+        <text x="129" y="398" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#5d6d7c">freeRDPCore</text>
+        <rect x="222" y="356" width="154" height="58" rx="7" fill="#ffffff" stroke="#9fb3c8"/>
+        <text x="299" y="380" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="11" font-weight="700" fill="#1d3b5c">RdpActivity</text>
+        <text x="299" y="398" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#5d6d7c">SessionView / IME / 触摸</text>
+        <line x1="129" y1="340" x2="129" y2="352" stroke="#0b7468" stroke-width="1.2" marker-end="url(#ar3t)"/>
+        <line x1="299" y1="340" x2="299" y2="352" stroke="#0b7468" stroke-width="1.2" marker-end="url(#ar3t)"/>
+        <text x="54" y="436" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#5d6d7c">RDP 只连本地隧道端口，不直接暴露 PC 的 shadow 端口</text>
+
+        <rect x="38" y="470" width="354" height="126" rx="10" fill="#f7f9fa" stroke="#d5dde5"/>
+        <text x="54" y="492" font-family="Noto Sans CJK SC, sans-serif" font-size="11.5" font-weight="700" fill="#1d3b5c">共享能力（模式切换不销毁）</text>
+        <text x="54" y="516" font-family="Noto Sans CJK SC, sans-serif" font-size="10.8" fill="#243544">MainService · MediaProjection token</text>
+        <text x="54" y="538" font-family="Noto Sans CJK SC, sans-serif" font-size="10.8" fill="#243544">Tunnel dialer（OPEN / DATA / ACK / CLOSE）</text>
+        <text x="54" y="560" font-family="Noto Sans CJK SC, sans-serif" font-size="10.8" fill="#243544">Session JNI · 201 / 205–208</text>
+        <text x="54" y="582" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#5d6d7c">切回只恢复采集 + 201，不重复申请录屏权限</text>
+
+        <!-- session panel -->
+        <rect x="430" y="50" width="200" height="570" rx="14" fill="#f7f9fa" stroke="#d5dde5" stroke-dasharray="5 4"/>
+        <text x="530" y="78" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="12.5" font-weight="700" fill="#1d3b5c">51598 会话</text>
+        <text x="530" y="96" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#5d6d7c">TLS · 既有登录 / 发现 / RPC</text>
+
+        <!-- lanes -->
+        <line x1="392" y1="155" x2="658" y2="155" stroke="#0b7468" stroke-width="1.8" marker-end="url(#ar3t)"/>
+        <rect x="472" y="134" width="116" height="20" rx="10" fill="#ffffff" stroke="#0b7468" stroke-width="1"/>
+        <text x="530" y="148" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.8" fill="#0b7468">VNC 投屏流</text>
+
+        <line x1="392" y1="322" x2="658" y2="322" stroke="#a85a08" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#ar3a)" marker-start="url(#ar3a)"/>
+        <rect x="470" y="301" width="120" height="20" rx="10" fill="#ffffff" stroke="#a85a08" stroke-width="1"/>
+        <text x="530" y="315" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.8" fill="#a85a08">205–208 控制信令</text>
+
+        <line x1="392" y1="401" x2="658" y2="401" stroke="#1d3b5c" stroke-width="1.7" marker-end="url(#ar3n)" marker-start="url(#ar3n)"/>
+        <rect x="470" y="380" width="120" height="20" rx="10" fill="#ffffff" stroke="#1d3b5c" stroke-width="1"/>
+        <text x="530" y="394" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.8" fill="#1d3b5c">RDP over tunnel</text>
+
+        <text x="530" y="470" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#5d6d7c">信令与数据</text>
+        <text x="530" y="486" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#5d6d7c">共用一条会话</text>
+
+        <!-- PC panel -->
+        <rect x="650" y="50" width="390" height="570" rx="14" fill="#ffffff" stroke="#d5dde5"/>
+        <text x="670" y="78" font-family="Noto Sans CJK SC, sans-serif" font-size="12.5" font-weight="700" fill="#1d3b5c">PC · dde-cooperation（X11）</text>
+
+        <rect x="668" y="94" width="354" height="154" rx="10" fill="#f7f9fa" stroke="#d5dde5"/>
+        <text x="684" y="116" font-family="Noto Sans CJK SC, sans-serif" font-size="11.5" font-weight="700" fill="#1d3b5c">投屏窗口（控制建立时关闭）</text>
+        <rect x="684" y="128" width="150" height="54" rx="7" fill="#ffffff" stroke="#1d3b5c" stroke-width="1.3"/>
+        <text x="759" y="151" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="11" font-weight="700" fill="#1d3b5c">libvncclient</text>
+        <text x="759" y="168" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#5d6d7c">VNC 客户端</text>
+        <rect x="852" y="128" width="154" height="54" rx="7" fill="#e8eef5" stroke="#b9c9dc"/>
+        <text x="929" y="151" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="11" font-weight="700" fill="#1d3b5c">ScreenMirroringWindow</text>
+        <text x="929" y="168" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#5d6d7c">投屏窗口</text>
+        <line x1="834" y1="155" x2="848" y2="155" stroke="#1d3b5c" stroke-width="1.3" marker-end="url(#ar3n)"/>
+        <text x="684" y="204" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#5d6d7c">控制中关闭，避免手机画面里出现「PC 桌面套投屏窗口」的镜像回环</text>
+
+        <rect x="668" y="262" width="354" height="190" rx="10" fill="#f2fbf9" stroke="#c5e5df"/>
+        <text x="684" y="284" font-family="Noto Sans CJK SC, sans-serif" font-size="11.5" font-weight="700" fill="#0b7468">控制服务（进程内嵌 shadow）</text>
+        <rect x="684" y="296" width="150" height="44" rx="7" fill="#e0f2ef" stroke="#9fd3ca"/>
+        <text x="759" y="316" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10.5" font-weight="700" fill="#0b7468">PhoneControlManager</text>
+        <text x="759" y="331" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.5" fill="#5d6d7c">205–208 状态机</text>
+        <rect x="852" y="296" width="154" height="44" rx="7" fill="#ffffff" stroke="#9fb3c8"/>
+        <text x="929" y="316" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10.5" font-weight="700" fill="#1d3b5c">RemoteControlServer</text>
+        <text x="929" y="331" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.5" fill="#5d6d7c">后端抽象接口</text>
+        <line x1="834" y1="318" x2="848" y2="318" stroke="#0b7468" stroke-width="1.2" marker-end="url(#ar3t)"/>
+
+        <rect x="684" y="356" width="150" height="58" rx="7" fill="#ffffff" stroke="#0b7468" stroke-width="1.3"/>
+        <text x="759" y="380" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10.8" font-weight="700" fill="#0b7468">FreeRdpShadowServer</text>
+        <text x="759" y="398" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.8" fill="#5d6d7c">TLS + Authenticate</text>
+        <rect x="852" y="356" width="154" height="58" rx="7" fill="#ffffff" stroke="#9fb3c8"/>
+        <text x="929" y="380" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10.8" font-weight="700" fill="#1d3b5c">X11</text>
+        <text x="929" y="398" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.8" fill="#5d6d7c">XGetImage / XTest</text>
+        <line x1="834" y1="385" x2="848" y2="385" stroke="#1d3b5c" stroke-width="1.2" marker-end="url(#ar3n)"/>
+        <line x1="759" y1="340" x2="759" y2="352" stroke="#0b7468" stroke-width="1.2" marker-end="url(#ar3t)"/>
+        <text x="684" y="436" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#a85a08">shadow 只监听 127.0.0.1:33900–33999，不开放入站端口</text>
+
+        <rect x="668" y="470" width="354" height="126" rx="10" fill="#f7f9fa" stroke="#d5dde5"/>
+        <text x="684" y="492" font-family="Noto Sans CJK SC, sans-serif" font-size="11.5" font-weight="700" fill="#1d3b5c">会话与隧道</text>
+        <text x="684" y="516" font-family="Noto Sans CJK SC, sans-serif" font-size="10.8" fill="#243544">Session server（TLS 51598）</text>
+        <text x="684" y="538" font-family="Noto Sans CJK SC, sans-serif" font-size="10.8" fill="#243544">TunnelManager · service = rdp</text>
+        <text x="684" y="560" font-family="Noto Sans CJK SC, sans-serif" font-size="10.8" fill="#243544">会话 PINGOUT / 断开 → 主动停 shadow</text>
+        <text x="684" y="582" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#5d6d7c">控制 + 投屏共用同一条 51598，不新增监听</text>
+
+        <text x="20" y="656" font-family="Noto Sans CJK SC, sans-serif" font-size="11" fill="#5d6d7c">互斥关系：控制建立后 PC 关闭投屏窗口、手机暂停采集；切回时反向恢复。控制信令与 RDP 数据都复用既有会话，PC 侧不需要新的入站端口。</text>
+      </svg>
+      <figcaption><b>图 3</b>　目标架构。投屏（VNC）与控制（RDP）是两条互斥数据面，共用 51598 会话；205–208 只负责模式切换和结果，不承载音视频。</figcaption>
+    </figure>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:15%">侧</th><th style="width:24%">组件</th><th>职责</th></tr></thead>
+        <tbody>
+          <tr><td rowspan="4"><b>PC</b></td><td><code>PhoneControlManager</code></td><td>控制状态机、205–208 处理、凭据 TTL、201 暂存/放行、确认框与状态窗协调、隧道注册</td></tr>
+          <tr><td><code>RemoteControlServer</code></td><td>后端抽象：start/stop/state/port/指纹/错误码；保证 G1 切换后端不改协议</td></tr>
+          <tr><td><code>FreeRdpShadowServer</code></td><td>进程内嵌 FreeRDP shadow；X11 子系统；TLS + 自定义 <code>Authenticate</code>；证书 DER SHA-256</td></tr>
+          <tr><td><code>TunnelManager</code> / <code>Session</code></td><td>注册 <code>rdp</code> 服务；隧道帧在 JSON 解析前分流；按会话绑定 peer，避免多设备串话</td></tr>
+          <tr><td rowspan="4"><b>手机</b></td><td><code>ControlSessionCoordinator</code></td><td>手机状态机；205/207/208；60/5/10 s 定时器；切回投屏与失败回退</td></tr>
+          <tr><td><code>RdpActivity</code> / <code>freeRDPCore</code></td><td>aFreeRDP 会话、证书固定、触摸/键盘映射、软键盘 IME、全屏沉浸</td></tr>
+          <tr><td><code>MainService</code> / <code>MediaProjectionService</code></td><td>保活 MediaProjection token；控制时只暂停/恢复 VirtualDisplay，不销毁服务</td></tr>
+          <tr><td>Tunnel dialer</td><td>在 Android session 层实现 OPEN/OPEN_ACK/DATA/ACK/CLOSE，拿到 <code>127.0.0.1:&lt;ephemeral&gt;</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p>架构上有两个容易忽略但很关键的选择。第一，<b>控制信令不走隧道</b>：205–208 走既有会话 RPC，隧道只承载 RDP 字节流，这样隧道断开不会让状态机失去信令通道。第二，<b>PC 侧状态机在主线程，shadow 回调在 shadow 线程</b>：认证/连接/断开回调只发 queued 信号，不在回调里调用 <code>stop()</code>（会 join 自身），停止由主线程执行。</p>
+
+    <h3 id="design-protocol">3.2 协议与定时器</h3>
+
+    <p>控制协议 v1 只增加四条消息，字段全部走 UTF-8 JSON，单条不超过 16 KiB。<code>controlId</code> 由手机生成（UUIDv4 小写），205–208 全程携带；所有业务错误走 206/208，205 的同步响应只表示「已受理」。</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:16%">mask</th><th style="width:14%">名称</th><th style="width:12%">方向</th><th>用途</th><th style="width:20%">同步响应</th></tr></thead>
+        <tbody>
+          <tr><td><code>205</code></td><td>APPLY_CONTROL</td><td>手机 → PC</td><td>请求把当前投屏切换为控制，或新发起控制；<code>tunnel</code> 必须为 <code>true</code></td><td><code>DO_WAIT (20)</code>；字段非法 <code>DO_DONE + error 11</code></td></tr>
+          <tr><td><code>206</code></td><td>APPLY_CONTROL_RESULT</td><td>PC → 手机</td><td>接受（带一次性凭据、证书指纹、分辨率、TTL）或拒绝</td><td><code>DO_DONE (22)</code>，手机忽略其余字段</td></tr>
+          <tr><td><code>207</code></td><td>APPLY_CONTROL_STOP</td><td>双向</td><td>正常停止；<code>reason</code> 取值 <code>switch_back/user/cast_resume/session_end/timeout</code></td><td><code>DO_DONE (22)</code>，不回 208</td></tr>
+          <tr><td><code>208</code></td><td>APPLY_CONTROL_CANCELED</td><td>双向</td><td>失败/取消；<code>stage</code> 取值 <code>apply/starting/connecting/active</code></td><td><code>DO_DONE (22)</code>，不回 207/208</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p><b>206 接受</b>携带 <code>service="rdp"</code>、12 字符用户名（<code>coo-</code> + 8 位小写 hex）、32 字符一次性密码、<code>sha256:</code> + 64 位小写 hex 的证书指纹、PC 主屏原生宽高、<code>fps=30</code>、<code>expiresAt</code>（Unix epoch 毫秒，TTL 600 s）。<b>不包含</b> host/port——手机只连本地隧道端口，PC 的 shadow 端口永不出现在会话消息里。</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:10%">值</th><th style="width:22%">名称</th><th>含义</th><th style="width:20%">手机回退</th></tr></thead>
+        <tbody>
+          <tr><td class="num">0</td><td><code>OK</code></td><td>成功</td><td>—</td></tr>
+          <tr><td class="num">1</td><td><code>BUSY</code></td><td>会话/隧道被其他业务占用</td><td>回投屏</td></tr>
+          <tr><td class="num">2</td><td><code>REJECTED</code></td><td>PC 用户拒绝</td><td>回投屏</td></tr>
+          <tr><td class="num">3</td><td><code>DISABLED</code></td><td>控制功能被设置关闭</td><td>回投屏</td></tr>
+          <tr><td class="num">4</td><td><code>UNSUPPORTED</code></td><td>对端版本/平台不支持</td><td>回投屏</td></tr>
+          <tr><td class="num">5</td><td><code>INTERNAL</code></td><td>shadow/证书/凭据内部错误</td><td>回投屏</td></tr>
+          <tr><td class="num">6</td><td><code>TIMEOUT</code></td><td>确认、启动或建连超时</td><td>回投屏</td></tr>
+          <tr><td class="num">7</td><td><code>AUTH_FAILED</code></td><td>用户名/密码错误或尝试超限</td><td>回投屏</td></tr>
+          <tr><td class="num">8</td><td><code>TLS_FAILED</code></td><td>TLS 握手/证书指纹不匹配</td><td>回投屏</td></tr>
+          <tr><td class="num">9</td><td><code>TUNNEL_UNAVAILABLE</code></td><td>隧道不可用/服务未注册</td><td>回投屏</td></tr>
+          <tr><td class="num">10</td><td><code>NO_DISPLAY</code></td><td>无 X11 DISPLAY 或采集失败</td><td>回投屏</td></tr>
+          <tr><td class="num">11</td><td><code>PROTOCOL_ERROR</code></td><td>JSON/字段/版本非法</td><td>回投屏</td></tr>
+          <tr><td class="num">12</td><td><code>SESSION_LOST</code></td><td>控制中会话/客户端丢失且重连超时</td><td>回投屏</td></tr>
+          <tr><td class="num">13</td><td><code>ALREADY_ACTIVE</code></td><td>已有另一个控制</td><td>回投屏，不影响现有控制</td></tr>
+          <tr><td class="num">14</td><td><code>RESOLUTION_UNSUPPORTED</code></td><td>屏幕超过 2560×1440</td><td>回投屏</td></tr>
+          <tr><td class="num">15</td><td><code>CANCELED</code></td><td>用户主动取消</td><td>回投屏</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:26%">计时器</th><th style="width:22%">起始</th><th style="width:10%">超时</th><th>超时动作</th></tr></thead>
+        <tbody>
+          <tr><td>205 同步响应</td><td>手机发出 205</td><td class="num">3 s</td><td>手机判 <code>UNSUPPORTED</code>，回投屏，不重试</td></tr>
+          <tr><td>PC 确认框</td><td>205 受理</td><td class="num">60 s</td><td>206 <code>TIMEOUT</code>，不启动 shadow</td></tr>
+          <tr><td>shadow 启动</td><td>用户确认</td><td class="num">5 s</td><td>208 <code>TIMEOUT</code>（stage <code>starting</code>）</td></tr>
+          <tr><td>隧道本地转发</td><td>收到 206 接受</td><td class="num">5 s</td><td>208 <code>TUNNEL_UNAVAILABLE</code>（stage <code>connecting</code>）</td></tr>
+          <tr><td>RDP 建连</td><td>隧道端口就绪</td><td class="num">5 s</td><td>208 <code>TIMEOUT</code>（stage <code>connecting</code>）</td></tr>
+          <tr><td>PC 等待 RDP 客户端</td><td>206 已发</td><td class="num">5 s</td><td>208 <code>TIMEOUT</code>（stage <code>connecting</code>），停止 shadow</td></tr>
+          <tr><td>异常断开重连窗口</td><td><code>ClientDisconnect</code></td><td class="num">10 s</td><td>208 <code>SESSION_LOST</code>（stage <code>active</code>），停止 shadow</td></tr>
+          <tr><td>凭据 TTL</td><td>凭据生成</td><td class="num">600 s</td><td>新连接认证失败；现有 RDP 连接不强制断开</td></tr>
+          <tr><td>停止预算</td><td>收到 207/208</td><td class="num">1 s</td><td>记 <code>INTERNAL</code>，仍完成本地清理</td></tr>
+          <tr><td>201 暂存（B5）</td><td>控制中收到 201</td><td class="num">5 s</td><td>PC 本地停止控制后放行投屏，不发 207/208</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p><b>兼容规则</b>是这套协议能落地的关键：新手机遇到旧 PC 时，205 会得到空响应（旧版本对未知 mask 返回 <code>DO_SUCCESS</code> 空 JSON），手机判 <code>UNSUPPORTED</code>，只发一次 205，不重试；旧手机不会发 205–208，新 PC 的行为与旧版完全一致；<code>v != 1</code> 时 205 → 206 <code>UNSUPPORTED</code>，206 → 208 <code>PROTOCOL_ERROR</code>；未知字段一律忽略，未知 mask 继续按现有逻辑忽略，不制造错误风暴。</p>
+
+    <h3 id="design-state">3.3 状态机</h3>
+
+    <p>PC 侧状态机是「控制」这条链路的权威状态源。它把 UI（确认框/状态窗）、后端（shadow）、隧道和会话消息收拢到一个主线程对象里，任何异步回调都先回到主线程再改状态。手机侧是一个对称的状态机，但多了 <code>CastResuming</code>：切回投屏后要等 VNC 客户端真正连上，而不是发完 201 就认为成功。</p>
+
+    <figure>
+      <svg viewBox="0 0 980 570" role="img" aria-labelledby="fig4-title fig4-desc">
+        <title id="fig4-title">PC 侧控制状态机</title>
+        <desc id="fig4-desc">PC 从 Idle/Casting 经 205 进入 Pending 或 Starting，确认后启动 shadow，RDP 客户端连上进入 Controlling；异常断开进入 ReconnectWait，10 秒重连续上或超时停止；207/208 进入 Stopping，清理后回到 Idle 或 Casting。</desc>
+        <defs>
+          <marker id="ar4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#0b7468"/>
+          </marker>
+          <marker id="ar4a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#a85a08"/>
+          </marker>
+          <marker id="ar4r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#a92c2c"/>
+          </marker>
+          <marker id="ar4n" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#1d3b5c"/>
+          </marker>
+        </defs>
+
+        <text x="20" y="26" font-family="Noto Sans CJK SC, sans-serif" font-size="13" font-weight="700" fill="#16232e">PC 状态机：Idle / Casting → Pending → Starting → Controlling → ReconnectWait → Stopping</text>
+
+        <!-- states -->
+        <rect x="40" y="240" width="160" height="76" rx="10" fill="#e6f4ea" stroke="#1c7a42" stroke-width="1.5"/>
+        <text x="120" y="270" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="12" font-weight="700" fill="#1c7a42">Idle / Casting</text>
+        <text x="120" y="290" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#5d6d7c">投屏窗口 = 有/无</text>
+        <text x="120" y="304" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#5d6d7c">shadow = 无</text>
+
+        <rect x="285" y="95" width="150" height="64" rx="10" fill="#fbf0e0" stroke="#a85a08" stroke-width="1.5"/>
+        <text x="360" y="123" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="12" font-weight="700" fill="#a85a08">Pending</text>
+        <text x="360" y="143" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#5d6d7c">等待 PC 用户确认</text>
+
+        <rect x="510" y="95" width="150" height="64" rx="10" fill="#fbf0e0" stroke="#a85a08" stroke-width="1.5"/>
+        <text x="585" y="123" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="12" font-weight="700" fill="#a85a08">Starting</text>
+        <text x="585" y="143" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#5d6d7c">shadow 启动 / 等客户端</text>
+
+        <rect x="735" y="95" width="175" height="64" rx="10" fill="#e0f2ef" stroke="#0b7468" stroke-width="1.5"/>
+        <text x="822" y="123" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="12" font-weight="700" fill="#0b7468">Controlling</text>
+        <text x="822" y="143" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#5d6d7c">RDP 已连；投屏窗口关闭</text>
+
+        <rect x="735" y="235" width="175" height="64" rx="10" fill="#e8eef5" stroke="#1d3b5c" stroke-width="1.5"/>
+        <text x="822" y="263" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="12" font-weight="700" fill="#1d3b5c">ReconnectWait</text>
+        <text x="822" y="283" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#5d6d7c">10 s 重连窗口</text>
+
+        <rect x="500" y="385" width="150" height="64" rx="10" fill="#fae9e9" stroke="#a92c2c" stroke-width="1.5"/>
+        <text x="575" y="413" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="12" font-weight="700" fill="#a92c2c">Stopping</text>
+        <text x="575" y="433" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#5d6d7c">≤1 s 本地清理</text>
+
+        <!-- transitions -->
+        <path d="M200,252 C235,215 250,165 285,130" fill="none" stroke="#0b7468" stroke-width="1.5" marker-end="url(#ar4)"/>
+        <text x="212" y="170" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#0b7468">205 需确认</text>
+
+        <path d="M200,232 C245,45 465,35 510,112" fill="none" stroke="#0b7468" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#ar4)"/>
+        <text x="350" y="42" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#0b7468">205 ASK_QUIET（本会话已授权）</text>
+
+        <line x1="435" y1="127" x2="506" y2="127" stroke="#0b7468" stroke-width="1.5" marker-end="url(#ar4)"/>
+        <text x="470" y="117" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#0b7468">确认</text>
+
+        <path d="M330,159 C305,195 255,222 203,242" fill="none" stroke="#a85a08" stroke-width="1.4" marker-end="url(#ar4a)"/>
+        <text x="285" y="224" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#a85a08">拒绝 / 60 s（206）</text>
+
+        <line x1="660" y1="127" x2="731" y2="127" stroke="#0b7468" stroke-width="1.5" marker-end="url(#ar4)"/>
+        <text x="696" y="117" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#0b7468">RDP 连上</text>
+
+        <line x1="822" y1="159" x2="822" y2="231" stroke="#1d3b5c" stroke-width="1.4" marker-end="url(#ar4n)"/>
+        <text x="832" y="200" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#1d3b5c">断开</text>
+
+        <path d="M900,235 C940,210 940,180 900,159" fill="none" stroke="#1d3b5c" stroke-width="1.4" marker-end="url(#ar4n)"/>
+        <text x="932" y="202" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#1d3b5c">10 s 内重连</text>
+
+        <path d="M735,267 C690,300 650,350 612,383" fill="none" stroke="#a92c2c" stroke-width="1.4" marker-end="url(#ar4r)"/>
+        <text x="688" y="330" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#a92c2c">10 s 超时（208）</text>
+
+        <path d="M910,127 C960,127 963,400 653,415" fill="none" stroke="#a92c2c" stroke-width="1.4" marker-end="url(#ar4r)"/>
+        <text x="936" y="360" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#a92c2c">207 / 208</text>
+
+        <path d="M360,159 C360,300 450,370 498,404" fill="none" stroke="#a92c2c" stroke-width="1.3" marker-end="url(#ar4r)"/>
+        <text x="398" y="300" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#a92c2c">208（apply）</text>
+
+        <path d="M560,159 C540,250 525,340 548,383" fill="none" stroke="#a92c2c" stroke-width="1.3" marker-end="url(#ar4r)"/>
+        <text x="548" y="286" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#a92c2c">启动失败 / 5 s 超时（208）</text>
+
+        <path d="M500,417 C400,470 250,400 203,316" fill="none" stroke="#1c7a42" stroke-width="1.4" marker-end="url(#ar4)"/>
+        <text x="340" y="458" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#1c7a42">本地清理 ≤1 s → 回退</text>
+
+        <rect x="40" y="350" width="238" height="64" rx="8" fill="#ffffff" stroke="#d5dde5" stroke-dasharray="4 4"/>
+        <text x="54" y="372" font-family="Noto Sans CJK SC, sans-serif" font-size="9.8" fill="#5d6d7c">任意控制态：会话 / 对端断开</text>
+        <text x="54" y="389" font-family="Noto Sans CJK SC, sans-serif" font-size="9.8" fill="#5d6d7c">→ 立即停 shadow / 隧道 → Idle</text>
+        <text x="54" y="405" font-family="Noto Sans CJK SC, sans-serif" font-size="9.2" fill="#8493a0">B6 主动停止，消除约 39 s 旧客户端滞留</text>
+
+        <rect x="690" y="470" width="260" height="54" rx="8" fill="#f2fbf9" stroke="#c5e5df"/>
+        <text x="704" y="491" font-family="Noto Sans CJK SC, sans-serif" font-size="9.8" font-weight="700" fill="#0b7468">201 暂存规则</text>
+        <text x="704" y="508" font-family="Noto Sans CJK SC, sans-serif" font-size="9.2" fill="#5d6d7c">Controlling / ReconnectWait：暂存 ≤5 s，</text>
+        <text x="704" y="521" font-family="Noto Sans CJK SC, sans-serif" font-size="9.2" fill="#5d6d7c">207/208 停止后放行；Pending/Starting 回 208 CANCELED</text>
+      </svg>
+      <figcaption><b>图 4</b>　PC 状态机。绿色为回退态，琥珀为过渡态，青色为活动控制，藏青为异常重连窗口，红色为停止清理。</figcaption>
+    </figure>
+
+    <figure>
+      <svg viewBox="0 0 980 560" role="img" aria-labelledby="fig5-title fig5-desc">
+        <title id="fig5-title">手机侧控制状态机</title>
+        <desc id="fig5-desc">手机从 Idle/Cast 经 205 进入 ControlRequesting，收到 206 接受后进入 ControlStarting，RDP 连上进入 Control；切回或失败进入 ControlStopping，恢复采集并发 201 后进入 CastResuming，VNC 连上回到 Cast。</desc>
+        <defs>
+          <marker id="ar5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#0b7468"/>
+          </marker>
+          <marker id="ar5a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#a85a08"/>
+          </marker>
+          <marker id="ar5r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#a92c2c"/>
+          </marker>
+          <marker id="ar5n" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#1d3b5c"/>
+          </marker>
+        </defs>
+
+        <text x="20" y="26" font-family="Noto Sans CJK SC, sans-serif" font-size="13" font-weight="700" fill="#16232e">手机状态机：Idle / Cast → ControlRequesting → ControlStarting → Control → ControlStopping → CastResuming</text>
+
+        <rect x="40" y="235" width="160" height="76" rx="10" fill="#e6f4ea" stroke="#1c7a42" stroke-width="1.5"/>
+        <text x="120" y="265" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="12" font-weight="700" fill="#1c7a42">Idle / Cast</text>
+        <text x="120" y="285" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#5d6d7c">VNC 客户端 = 无/有</text>
+        <text x="120" y="299" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#5d6d7c">采集 = 未启动/运行</text>
+
+        <rect x="285" y="90" width="160" height="64" rx="10" fill="#fbf0e0" stroke="#a85a08" stroke-width="1.5"/>
+        <text x="365" y="118" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="12" font-weight="700" fill="#a85a08">ControlRequesting</text>
+        <text x="365" y="138" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#5d6d7c">已发 205，等 206</text>
+
+        <rect x="520" y="90" width="160" height="64" rx="10" fill="#fbf0e0" stroke="#a85a08" stroke-width="1.5"/>
+        <text x="600" y="118" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="12" font-weight="700" fill="#a85a08">ControlStarting</text>
+        <text x="600" y="138" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#5d6d7c">隧道 OPEN / RDP TLS</text>
+
+        <rect x="750" y="90" width="160" height="64" rx="10" fill="#e0f2ef" stroke="#0b7468" stroke-width="1.5"/>
+        <text x="830" y="118" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="12" font-weight="700" fill="#0b7468">Control</text>
+        <text x="830" y="138" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#5d6d7c">视频 + 输入</text>
+
+        <rect x="520" y="380" width="160" height="64" rx="10" fill="#fae9e9" stroke="#a92c2c" stroke-width="1.5"/>
+        <text x="600" y="408" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="12" font-weight="700" fill="#a92c2c">ControlStopping</text>
+        <text x="600" y="428" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#5d6d7c">断 RDP / 停转发</text>
+
+        <rect x="270" y="380" width="160" height="64" rx="10" fill="#e8eef5" stroke="#1d3b5c" stroke-width="1.5"/>
+        <text x="350" y="408" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="12" font-weight="700" fill="#1d3b5c">CastResuming</text>
+        <text x="350" y="428" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#5d6d7c">等 VNC 客户端（10 s）</text>
+
+        <!-- transitions -->
+        <path d="M200,250 C235,210 250,155 285,122" fill="none" stroke="#0b7468" stroke-width="1.5" marker-end="url(#ar5)"/>
+        <text x="225" y="180" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#0b7468">205 / 3 s</text>
+
+        <line x1="445" y1="122" x2="516" y2="122" stroke="#0b7468" stroke-width="1.5" marker-end="url(#ar5)"/>
+        <text x="480" y="112" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#0b7468">206 接受</text>
+
+        <line x1="680" y1="122" x2="746" y2="122" stroke="#0b7468" stroke-width="1.5" marker-end="url(#ar5)"/>
+        <text x="713" y="112" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#0b7468">RDP 连上</text>
+
+        <path d="M330,154 C305,195 255,220 203,242" fill="none" stroke="#a85a08" stroke-width="1.4" marker-end="url(#ar5a)"/>
+        <text x="285" y="226" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#a85a08">拒绝 / 60 s 超时</text>
+
+        <path d="M560,154 C550,250 570,330 588,376" fill="none" stroke="#a92c2c" stroke-width="1.3" marker-end="url(#ar5r)"/>
+        <text x="545" y="284" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#a92c2c">隧道 / RDP 失败（208）</text>
+
+        <path d="M830,154 C830,250 700,330 662,376" fill="none" stroke="#a92c2c" stroke-width="1.3" marker-end="url(#ar5r)"/>
+        <text x="790" y="286" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#a92c2c">切回 207 / 208 / RDP 断</text>
+
+        <line x1="520" y1="412" x2="434" y2="412" stroke="#0b7468" stroke-width="1.5" marker-end="url(#ar5)"/>
+        <text x="477" y="402" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#0b7468">恢复采集 + 201</text>
+
+        <path d="M270,412 C220,390 200,330 200,315" fill="none" stroke="#1d3b5c" stroke-width="1.4" marker-end="url(#ar5n)"/>
+        <text x="222" y="372" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#1d3b5c">VNC 连上</text>
+
+        <rect x="270" y="42" width="330" height="32" rx="8" fill="#ffffff" stroke="#d5dde5" stroke-dasharray="4 4"/>
+        <text x="285" y="63" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#5d6d7c">首次 205 flag=10；本会话授权后 205 flag=12（ASK_QUIET）</text>
+
+        <rect x="520" y="470" width="380" height="54" rx="8" fill="#fbf0e0" stroke="#e6c79b"/>
+        <text x="534" y="491" font-family="Noto Sans CJK SC, sans-serif" font-size="9.8" font-weight="700" fill="#a85a08">回退规则</text>
+        <text x="534" y="508" font-family="Noto Sans CJK SC, sans-serif" font-size="9.2" fill="#5d6d7c">10 s 未恢复 → Idle，提示「投屏恢复失败」，保留手动重试；</text>
+        <text x="534" y="521" font-family="Noto Sans CJK SC, sans-serif" font-size="9.2" fill="#5d6d7c">网络/会话断开 → 本地恢复采集，回 Idle，不发 201。</text>
+      </svg>
+      <figcaption><b>图 5</b>　手机状态机。切回不是「发完 201 即成功」，而是进入 <code>CastResuming</code>，等 VNC 客户端真正连上；10 s 未恢复则回 Idle 并保留手动重试。</figcaption>
+    </figure>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:33%">不变量</th><th>测试断言 / 实现约束</th></tr></thead>
+        <tbody>
+          <tr><td><code>shadow != null</code> 时必定有有效凭据且 <code>rdp</code> 已注册（停止中除外）</td><td>启动顺序：生成凭据 → 启动 shadow → 注册隧道 → 发 206；任一步失败按阶段回滚</td></tr>
+          <tr><td><code>Controlling / ReconnectWait</code> 时投屏窗口必须已关闭</td><td>只在 <code>clientConnected</code>（认证成功后）关闭窗口；失败保留窗口，避免空窗</td></tr>
+          <tr><td><code>Control / ControlStarting</code> 时手机 VNC 客户端已断开、采集已暂停</td><td>收到 206 接受后先断 VNC、暂停 VirtualDisplay，再启动隧道/RDP</td></tr>
+          <tr><td>同一时刻最多一个活动 <code>controlId</code></td><td>不同 ID 在控制中到达 → 206 <code>ALREADY_ACTIVE</code>；同 ID 幂等重发 206</td></tr>
+          <tr><td>207/208 后 1 s 内 shadow、隧道、状态窗全部释放</td><td>本地先行清理；<code>shadow_server_stop</code> 后保留 200 ms grace 避免订阅者竞争</td></tr>
+          <tr><td>20 次切换后 MediaProjection 授权次数仍为 1</td><td>只 <code>pauseCapture/resumeCapture</code>，不销毁 <code>MainService</code>；JVM 20 循环用例断言</td></tr>
+          <tr><td>旧 PC 场景下手机发送 205 的次数 ≤1</td><td>空响应判 <code>UNSUPPORTED</code> 后不重试；A-02 / C-01 覆盖</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 id="design-switch">3.4 切换时序：201 为什么要「暂存」</h3>
+
+    <p>成功切换的主线不复杂：205 → 206 → 隧道/RDP → 207 → 201。真正难的是两个边界：手机在控制中提前发 201，以及首次控制与后续控制的确认差异。B5 的解法是让 PC 在 <code>Controlling/ReconnectWait</code> 时把 201 暂存最多 5 s，等 207/208 完成 shadow 停止后再放行投屏；如果 201 在 <code>Pending/Starting</code> 到达，则视为手机放弃控制，回 208 <code>CANCELED</code> 后再处理投屏。这样既不会出现「投屏窗口在 shadow 还活着时被打开」的镜像回环，也不会让手机傻等。</p>
+
+    <figure>
+      <svg viewBox="0 0 980 790" role="img" aria-labelledby="fig6-title fig6-desc">
+        <title id="fig6-title">投屏到控制再切回投屏的完整时序</title>
+        <desc id="fig6-desc">手机发 205 请求控制，PC 首次弹确认框并回 206 接受；手机暂停采集、开隧道、连 RDP；PC 关闭投屏窗口进入控制；手机发 207 切回，PC 停止 shadow 并注销隧道，手机恢复采集并发 201 ASK_QUIET，PC 打开投屏窗口，VNC 流恢复。</desc>
+        <defs>
+          <marker id="ar6t" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#0b7468"/>
+          </marker>
+          <marker id="ar6n" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#1d3b5c"/>
+          </marker>
+          <marker id="ar6a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#a85a08"/>
+          </marker>
+        </defs>
+
+        <text x="20" y="26" font-family="Noto Sans CJK SC, sans-serif" font-size="13" font-weight="700" fill="#16232e">切换时序：投屏 → 控制 → 切回投屏</text>
+
+        <!-- lifelines -->
+        <rect x="30" y="48" width="250" height="44" rx="8" fill="#e6f4ea" stroke="#1c7a42"/>
+        <text x="155" y="75" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="11.5" font-weight="700" fill="#1c7a42">手机 · ControlSessionCoordinator</text>
+        <rect x="345" y="48" width="250" height="44" rx="8" fill="#e0f2ef" stroke="#0b7468"/>
+        <text x="470" y="75" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="11.5" font-weight="700" fill="#0b7468">PC · PhoneControlManager / Session</text>
+        <rect x="685" y="48" width="250" height="44" rx="8" fill="#e8eef5" stroke="#1d3b5c"/>
+        <text x="810" y="75" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="11.5" font-weight="700" fill="#1d3b5c">PC · FreeRdpShadowServer / X11</text>
+
+        <line x1="155" y1="92" x2="155" y2="700" stroke="#c3ced8" stroke-width="1.2" stroke-dasharray="5 5"/>
+        <line x1="470" y1="92" x2="470" y2="700" stroke="#c3ced8" stroke-width="1.2" stroke-dasharray="5 5"/>
+        <line x1="810" y1="92" x2="810" y2="700" stroke="#c3ced8" stroke-width="1.2" stroke-dasharray="5 5"/>
+
+        <!-- 205 -->
+        <line x1="155" y1="110" x2="466" y2="110" stroke="#0b7468" stroke-width="1.6" marker-end="url(#ar6t)"/>
+        <text x="310" y="102" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10.5" fill="#0b7468">205 APPLY_CONTROL（flag=10/12，tunnel=true）</text>
+        <line x1="470" y1="140" x2="159" y2="140" stroke="#0b7468" stroke-width="1.3" stroke-dasharray="5 4" marker-end="url(#ar6t)"/>
+        <text x="310" y="132" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#5d6d7c">DO_WAIT（已受理）</text>
+        <rect x="355" y="152" width="260" height="34" rx="7" fill="#fbf0e0" stroke="#e6c79b"/>
+        <text x="368" y="174" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#a85a08">首次：确认框 60 s；已授权：ASK_QUIET 直接启动</text>
+
+        <!-- 206 -->
+        <line x1="470" y1="206" x2="159" y2="206" stroke="#0b7468" stroke-width="1.6" marker-end="url(#ar6t)"/>
+        <text x="310" y="198" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10.5" fill="#0b7468">206 REPLY_ACCEPT（凭据 / sha256 指纹 / 600 s）</text>
+        <rect x="355" y="218" width="260" height="34" rx="7" fill="#f2fbf9" stroke="#c5e5df"/>
+        <text x="368" y="240" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#0b7468">启动 shadow（127.0.0.1:339xx）；注册隧道 rdp</text>
+
+        <!-- phone prep -->
+        <rect x="25" y="264" width="250" height="34" rx="7" fill="#e6f4ea" stroke="#b9dcc5"/>
+        <text x="38" y="286" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#1c7a42">断开 VNC、暂停采集、OPEN rdp</text>
+
+        <!-- RDP TLS -->
+        <line x1="155" y1="330" x2="806" y2="330" stroke="#1d3b5c" stroke-width="1.7" marker-end="url(#ar6n)"/>
+        <text x="480" y="322" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10.5" fill="#1d3b5c">RDP TLS → 隧道本地端口 → 127.0.0.1:339xx</text>
+        <rect x="675" y="342" width="280" height="34" rx="7" fill="#e8eef5" stroke="#b9c9dc"/>
+        <text x="688" y="364" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#1d3b5c">自定义 Authenticate 校验一次性凭据（常量时间）</text>
+
+        <!-- RDP stream -->
+        <line x1="810" y1="398" x2="159" y2="398" stroke="#1d3b5c" stroke-width="1.7" marker-end="url(#ar6n)"/>
+        <text x="480" y="390" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10.5" fill="#1d3b5c">RDP 视频 / 输入（双向）</text>
+        <rect x="355" y="410" width="260" height="34" rx="7" fill="#f2fbf9" stroke="#c5e5df"/>
+        <text x="368" y="432" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#0b7468">关闭投屏窗口；显示「正在控制」状态窗</text>
+
+        <rect x="25" y="462" width="930" height="42" rx="8" fill="#e0f2ef" stroke="#9fd3ca"/>
+        <text x="44" y="488" font-family="Noto Sans CJK SC, sans-serif" font-size="10.5" font-weight="700" fill="#0b7468">控制中：RDP 视频 + 触摸 / 键盘；手机采集暂停，MediaProjection token 与 MainService 保持</text>
+
+        <!-- 207 -->
+        <line x1="155" y1="540" x2="466" y2="540" stroke="#0b7468" stroke-width="1.6" marker-end="url(#ar6t)"/>
+        <text x="310" y="532" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10.5" fill="#0b7468">207 APPLY_CONTROL_STOP（switch_back）</text>
+        <rect x="355" y="552" width="260" height="34" rx="7" fill="#f2fbf9" stroke="#c5e5df"/>
+        <text x="368" y="574" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#0b7468">停止 shadow；注销隧道 rdp</text>
+        <rect x="25" y="552" width="250" height="34" rx="7" fill="#e6f4ea" stroke="#b9dcc5"/>
+        <text x="38" y="574" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#1c7a42">停 RDP / 隧道；恢复采集</text>
+
+        <!-- 201 -->
+        <line x1="155" y1="614" x2="466" y2="614" stroke="#a85a08" stroke-width="1.6" marker-end="url(#ar6a)"/>
+        <text x="310" y="606" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10.5" fill="#a85a08">201 APPLY_PROJECTION（ASK_QUIET=12）</text>
+        <rect x="355" y="626" width="280" height="34" rx="7" fill="#fbf0e0" stroke="#e6c79b"/>
+        <text x="368" y="648" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#a85a08">同设备 + 已授权 → 免确认；打开投屏窗口</text>
+
+        <!-- VNC resume -->
+        <line x1="470" y1="676" x2="159" y2="676" stroke="#0b7468" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#ar6t)"/>
+        <text x="310" y="668" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#0b7468">VNC 流恢复 → CAST</text>
+
+        <rect x="300" y="710" width="640" height="54" rx="8" fill="#fbf0e0" stroke="#e6c79b"/>
+        <text x="316" y="731" font-family="Noto Sans CJK SC, sans-serif" font-size="9.8" font-weight="700" fill="#a85a08">失败分支</text>
+        <text x="316" y="748" font-family="Noto Sans CJK SC, sans-serif" font-size="9.2" fill="#5d6d7c">206 拒绝 / 208 取消 / 隧道或 RDP 失败 → 手机恢复投屏；PC 保留或恢复投屏窗口，不出现镜像回环。</text>
+      </svg>
+      <figcaption><b>图 6</b>　切换时序。首次控制需要 PC 确认；同一会话后续使用 <code>ASK_QUIET</code>。切回固定为 207 → 本地清理 → 201，PC 在控制中暂存 201 最多 5 s，避免双流和镜像回环。</figcaption>
+    </figure>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:26%">失败点</th><th>手机行为</th><th>PC 行为</th></tr></thead>
+        <tbody>
+          <tr><td>205 拒绝 / 60 s 超时 / 协议错误（RDP 未连）</td><td>恢复采集，回 <code>CAST</code>，不发 201</td><td>投屏窗口未关闭，保持</td></tr>
+          <tr><td>206 后隧道 / RDP 失败（RDP 未连）</td><td>发对应 208，恢复采集，回 <code>CAST</code></td><td>保留投屏窗口，停止 shadow</td></tr>
+          <tr><td>控制中 RDP 断 / 208 / 207</td><td>清理后发 201 <code>ASK_QUIET</code>，进入 <code>CAST_RESUMING</code></td><td>停止 shadow；收到 201 后放行投屏</td></tr>
+          <tr><td>切回 10 s 内 VNC 未连</td><td>回 <code>IDLE</code>，提示「投屏恢复失败」，保留手动重试</td><td>投屏窗口继续等待 / 用户重试</td></tr>
+          <tr><td>网络 / 会话断开</td><td>本地恢复采集，回 <code>IDLE</code>，不发 201</td><td>会话断开清理；B6 起主动停 shadow，不再等传输超时</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 id="design-tunnel">3.5 隧道数据面：不新增端口，也不把 RDP 暴露给 LAN</h3>
+
+    <p>隧道是这套方案的「隐形管道」：PC 侧 shadow 只监听 <code>127.0.0.1</code>，手机侧只连隧道返回的本地回环端口。RDP 字节流被切成 16 KiB 的 DATA 帧，通过既有 51598 会话传输，服务 ID 固定为 <code>rdp</code>，不接受 host/port 参数，也不允许打开未注册的服务。这样既不需要在 PC 防火墙上开口，也避开了 NAT/地址不一致时的直连问题。</p>
+
+    <figure>
+      <svg viewBox="0 0 960 450" role="img" aria-labelledby="fig7-title fig7-desc">
+        <title id="fig7-title">隧道封装层次与帧格式</title>
+        <desc id="fig7-desc">RDP TLS 字节流被封装为隧道 DATA/ACK 帧，再放入会话 TUNNEL_DATA 帧，经 TLS 51598 与 TCP 传输；OPEN/OPEN_ACK 为 JSON，DATA/ACK/CLOSE 为大端二进制。</desc>
+        <defs>
+          <marker id="ar7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#0b7468"/>
+          </marker>
+          <marker id="ar7n" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#1d3b5c"/>
+          </marker>
+        </defs>
+
+        <text x="20" y="26" font-family="Noto Sans CJK SC, sans-serif" font-size="13" font-weight="700" fill="#16232e">隧道数据面：RDP 字节流如何穿过既有会话</text>
+
+        <text x="40" y="58" font-family="Noto Sans CJK SC, sans-serif" font-size="11" font-weight="700" fill="#5d6d7c">封装层次（手机 → PC）</text>
+
+        <rect x="40" y="72" width="430" height="48" rx="8" fill="#e0f2ef" stroke="#9fd3ca"/>
+        <text x="58" y="101" font-family="Noto Sans CJK SC, sans-serif" font-size="11" fill="#0b7468">RDP / TLS 字节流</text>
+        <text x="452" y="101" text-anchor="end" font-family="Noto Sans CJK SC, sans-serif" font-size="9.5" fill="#5d6d7c">应用数据</text>
+
+        <rect x="40" y="130" width="430" height="48" rx="8" fill="#e8eef5" stroke="#b9c9dc"/>
+        <text x="58" y="159" font-family="Noto Sans CJK SC, sans-serif" font-size="11" fill="#1d3b5c">隧道帧 DATA / ACK</text>
+        <text x="452" y="159" text-anchor="end" font-family="Noto Sans CJK SC, sans-serif" font-size="9.5" fill="#5d6d7c">16 KiB 分片 · 256 KiB 窗口</text>
+
+        <rect x="40" y="188" width="430" height="48" rx="8" fill="#fbf0e0" stroke="#e6c79b"/>
+        <text x="58" y="217" font-family="Noto Sans CJK SC, sans-serif" font-size="11" fill="#a85a08">会话帧 TUNNEL_DATA = 1102</text>
+        <text x="452" y="217" text-anchor="end" font-family="Noto Sans CJK SC, sans-serif" font-size="9.5" fill="#5d6d7c">与 JSON RPC 分流</text>
+
+        <rect x="40" y="246" width="430" height="48" rx="8" fill="#f2f5f6" stroke="#d5dde5"/>
+        <text x="58" y="275" font-family="Noto Sans CJK SC, sans-serif" font-size="11" fill="#243544">TLS 51598 / TCP / LAN</text>
+        <text x="452" y="275" text-anchor="end" font-family="Noto Sans CJK SC, sans-serif" font-size="9.5" fill="#5d6d7c">既有会话</text>
+
+        <line x1="490" y1="96" x2="490" y2="270" stroke="#0b7468" stroke-width="1.4" marker-end="url(#ar7)"/>
+        <text x="500" y="140" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#0b7468">封装 ↓</text>
+        <text x="500" y="240" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#0b7468">解封装 ↑</text>
+
+        <text x="560" y="58" font-family="Noto Sans CJK SC, sans-serif" font-size="11" font-weight="700" fill="#5d6d7c">帧类型（大端）</text>
+        <rect x="560" y="72" width="370" height="222" rx="8" fill="#ffffff" stroke="#d5dde5"/>
+        <g font-family="Source Han Mono SC, monospace" font-size="10.2" fill="#243544">
+          <text x="576" y="96" font-weight="700" fill="#0b7468">OPEN 1100</text>
+          <text x="690" y="96" fill="#5d6d7c">JSON {stream, service:"rdp", token}</text>
+          <text x="576" y="124" font-weight="700" fill="#0b7468">OPEN_ACK 1101</text>
+          <text x="690" y="124" fill="#5d6d7c">JSON {stream, ok, token}</text>
+          <text x="576" y="152" font-weight="700" fill="#1d3b5c">DATA 1102</text>
+          <text x="690" y="152" fill="#5d6d7c">uint32 stream | payload ≤ 16 KiB</text>
+          <text x="576" y="180" font-weight="700" fill="#1d3b5c">ACK 1103</text>
+          <text x="690" y="180" fill="#5d6d7c">uint32 stream | uint32 consumed</text>
+          <text x="576" y="208" font-weight="700" fill="#1d3b5c">CLOSE 1104</text>
+          <text x="690" y="208" fill="#5d6d7c">uint32 stream</text>
+          <text x="576" y="242" fill="#8493a0">单帧上限 64 KiB；超限丢弃</text>
+          <text x="576" y="262" fill="#8493a0">单 peer / 单 rdp 服务；OPEN 5 s 超时</text>
+          <text x="576" y="282" fill="#8493a0">未知服务拒绝；stop 后监听关闭</text>
+        </g>
+
+        <rect x="40" y="324" width="890" height="70" rx="8" fill="#f7f9fa" stroke="#d5dde5"/>
+        <text x="58" y="347" font-family="Noto Sans CJK SC, sans-serif" font-size="10.5" font-weight="700" fill="#1d3b5c">流控与实测</text>
+        <text x="58" y="366" font-family="Noto Sans CJK SC, sans-serif" font-size="9.8" fill="#5d6d7c">发送窗口 256 KiB，低水位 64 KiB；待写上限 1 MiB；16 KiB 分片；流断开后手机侧重连 0.86 s、PC 侧 0.91 s（B4 记录）。</text>
+        <text x="58" y="384" font-family="Noto Sans CJK SC, sans-serif" font-size="9.8" fill="#5d6d7c">隧道层额外开销 0.169%；含 28 B 会话 FBE 信封为 0.955%，低于 10% 门禁（PF-09）。</text>
+      </svg>
+      <figcaption><b>图 7</b>　隧道封装与帧格式。控制信令（205–208）不走隧道，隧道只承载 RDP 字节流；这样隧道断开不会让状态机失去信令通道。</figcaption>
+    </figure>
+
+    <p>B6 对隧道做了两处关键加固：第一，删除「目标 IP 不匹配时回退到唯一已连接 client」的逻辑，改为按会话 <code>real_ip</code> 映射，避免多设备同时连接时串话；第二，会话 <code>PINGOUT</code>/断连时主动调用 <code>PhoneControlManager::onPeerDisconnected()</code>，立即停 shadow 和隧道，不再依赖 FreeRDP 传输超时（此前实测约 39 s 才释放旧客户端，期间新 205 会被 <code>connection limit [1]</code> 拒绝）。</p>
+
+    <h3 id="design-security">3.6 安全设计：把攻击面收在回环和一次性凭据里</h3>
+
+    <p>安全模型的前提是「LAN 上的会话本身已经由 TLS 保护，但 RDP 不应成为新的入口」。因此设计上没有选择「监听 0.0.0.0 + 防火墙放行」的常规远程桌面做法，而是把 shadow 固定在回环，把 RDP 塞进既有会话隧道；认证不依赖 NLA（3.22 下 NLA v2 的 MIC 校验失败），而是 TLS + 自定义 <code>Authenticate</code> + 一次性凭据 + 证书指纹固定。</p>
+
+    <figure>
+      <svg viewBox="0 0 940 500" role="img" aria-labelledby="fig8-title fig8-desc">
+        <title id="fig8-title">控制链路的安全防御层</title>
+        <desc id="fig8-desc">从外到内依次为 51598 TLS 会话、隧道服务白名单、shadow 回环监听、TLS 与自定义认证、证书指纹固定、日志脱敏与私钥权限；每一层对应端口扫描、窃听、重放、暴力破解、日志泄漏等威胁。</desc>
+        <text x="20" y="26" font-family="Noto Sans CJK SC, sans-serif" font-size="13" font-weight="700" fill="#16232e">安全防御层：从会话边界到数据落盘</text>
+
+        <g font-family="Noto Sans CJK SC, sans-serif">
+          <rect x="30" y="52" width="880" height="54" rx="8" fill="#f2f5f6" stroke="#d5dde5"/>
+          <circle cx="58" cy="79" r="13" fill="#ffffff" stroke="#8493a0"/>
+          <text x="58" y="84" text-anchor="middle" font-size="10" font-weight="700" fill="#5d6d7c">01</text>
+          <text x="84" y="75" font-size="11.5" font-weight="700" fill="#243544">会话层：51598 TLS</text>
+          <text x="84" y="93" font-size="9.8" fill="#5d6d7c">既有登录 / 发现 / RPC，控制信令复用它，不新增明文通道</text>
+          <text x="892" y="83" text-anchor="end" font-size="9.8" fill="#a92c2c">← 窃听</text>
+
+          <rect x="30" y="114" width="880" height="54" rx="8" fill="#fbf0e0" stroke="#e6c79b"/>
+          <circle cx="58" cy="141" r="13" fill="#ffffff" stroke="#a85a08"/>
+          <text x="58" y="146" text-anchor="middle" font-size="10" font-weight="700" fill="#a85a08">02</text>
+          <text x="84" y="137" font-size="11.5" font-weight="700" fill="#a85a08">隧道层：服务白名单</text>
+          <text x="84" y="155" font-size="9.8" fill="#5d6d7c">只允许 rdp；不能指定 host/port；未知服务 OPEN 直接拒绝</text>
+          <text x="892" y="145" text-anchor="end" font-size="9.8" fill="#a92c2c">← 隧道滥用</text>
+
+          <rect x="30" y="176" width="880" height="54" rx="8" fill="#e8eef5" stroke="#b9c9dc"/>
+          <circle cx="58" cy="203" r="13" fill="#ffffff" stroke="#1d3b5c"/>
+          <text x="58" y="208" text-anchor="middle" font-size="10" font-weight="700" fill="#1d3b5c">03</text>
+          <text x="84" y="199" font-size="11.5" font-weight="700" fill="#1d3b5c">网络层：shadow 仅回环</text>
+          <text x="84" y="217" font-size="9.8" fill="#5d6d7c">127.0.0.1:33900–33999；不监听 0.0.0.0；LAN 无法直连 RDP</text>
+          <text x="892" y="207" text-anchor="end" font-size="9.8" fill="#a92c2c">← 端口扫描</text>
+
+          <rect x="30" y="238" width="880" height="54" rx="8" fill="#e0f2ef" stroke="#9fd3ca"/>
+          <circle cx="58" cy="265" r="13" fill="#ffffff" stroke="#0b7468"/>
+          <text x="58" y="270" text-anchor="middle" font-size="10" font-weight="700" fill="#0b7468">04</text>
+          <text x="84" y="261" font-size="11.5" font-weight="700" fill="#0b7468">认证层：TLS + 一次性凭据</text>
+          <text x="84" y="279" font-size="9.8" fill="#5d6d7c">关闭 NLA/RDP security；自定义 Authenticate；TTL 600 s；3 次失败停止</text>
+          <text x="892" y="269" text-anchor="end" font-size="9.8" fill="#a92c2c">← 重放 / 暴力破解</text>
+
+          <rect x="30" y="300" width="880" height="54" rx="8" fill="#f2fbf9" stroke="#c5e5df"/>
+          <circle cx="58" cy="327" r="13" fill="#ffffff" stroke="#0b7468"/>
+          <text x="58" y="332" text-anchor="middle" font-size="10" font-weight="700" fill="#0b7468">05</text>
+          <text x="84" y="323" font-size="11.5" font-weight="700" fill="#0b7468">应用层：证书指纹固定</text>
+          <text x="84" y="341" font-size="9.8" fill="#5d6d7c">206 下发 sha256:&lt;64 hex&gt;；手机每次连接比对；不匹配 TLS_FAILED</text>
+          <text x="892" y="331" text-anchor="end" font-size="9.8" fill="#a92c2c">← 中间人</text>
+
+          <rect x="30" y="362" width="880" height="54" rx="8" fill="#f7f9fa" stroke="#d5dde5"/>
+          <circle cx="58" cy="389" r="13" fill="#ffffff" stroke="#8493a0"/>
+          <text x="58" y="394" text-anchor="middle" font-size="10" font-weight="700" fill="#5d6d7c">06</text>
+          <text x="84" y="385" font-size="11.5" font-weight="700" fill="#243544">数据层：日志与文件权限</text>
+          <text x="84" y="403" font-size="9.8" fill="#5d6d7c">password / certFingerprint / auth 脱敏；shadow.key 0600；单客户端</text>
+          <text x="892" y="393" text-anchor="end" font-size="9.8" fill="#a92c2c">← 日志泄漏</text>
+        </g>
+
+        <rect x="30" y="436" width="880" height="48" rx="8" fill="#fbf0e0" stroke="#e6c79b"/>
+        <text x="46" y="456" font-family="Noto Sans CJK SC, sans-serif" font-size="9.8" font-weight="700" fill="#a85a08">残余风险（不在本期闭环）</text>
+        <text x="46" y="473" font-family="Noto Sans CJK SC, sans-serif" font-size="9.2" fill="#5d6d7c">会话 PIN 仍为既有硬编码（单独安全事项）；NAT / 地址不一致可能触发 PROTOCOL_ERROR；205 JSON 损坏时会话层回空响应，无法与旧 PC 区分，只能判 UNSUPPORTED。</text>
+      </svg>
+      <figcaption><b>图 8</b>　六层防御与对应威胁。安全结论不是「RDP 自带加密所以安全」，而是「RDP 根本没有 LAN 入口，凭据短命且只经隧道」。</figcaption>
+    </figure>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:24%">威胁</th><th>控制措施</th><th style="width:26%">验证</th></tr></thead>
+        <tbody>
+          <tr><td>LAN 端口扫描 / 直连 RDP</td><td>shadow 只绑定 <code>127.0.0.1</code>；无 <code>0.0.0.0</code> 监听</td><td>SEC-01、S-02；现场 <code>ss -ltnp</code></td></tr>
+          <tr><td>链路窃听</td><td>会话与 RDP 均走 TLS；控制信令复用既有 TLS 会话</td><td>SEC-06；抓包/配置检查</td></tr>
+          <tr><td>中间人 / 证书替换</td><td>206 下发 DER SHA-256 指纹；手机每次连接固定；清空 known_hosts，避免 TOFU 绕过回调</td><td>SEC-05；错误指纹 4 次尝试均 <code>TLS_FAILED</code></td></tr>
+          <tr><td>凭据重放</td><td>一次性用户名/密码；TTL 600 s；207/208/停止/断连即失效；旧连接不再可用</td><td>SEC-03、SEC-04；<code>RejectsExpiredCredentials</code></td></tr>
+          <tr><td>暴力破解</td><td>单凭据最多 3 次；失败发 <code>authFailed</code> 并停止后端；成功清零</td><td>SEC-02、SEC-10；<code>ReportsAuthFailedAfterAttemptLimit</code></td></tr>
+          <tr><td>日志泄漏凭据</td><td>RPC 日志对 <code>password</code>/<code>certFingerprint</code>/<code>auth</code> 脱敏；PIN 不再打印</td><td>SEC-06；<code>SessionProtoRedaction</code> 2 项；现场 grep</td></tr>
+          <tr><td>私钥被其他用户读取</td><td>shadow 启动后 <code>chmod 0600</code></td><td>SEC-07；单测断言 + 现场 <code>stat</code></td></tr>
+          <tr><td>隧道被用于任意转发</td><td>服务白名单仅 <code>rdp</code>；不能指定目标 host/port；单 peer</td><td>SEC-08；<code>TunnelManagerTest</code></td></tr>
+          <tr><td>畸形消息 / 降级攻击</td><td>16 KiB 上限、字段类型检查、UUID/指纹格式校验；旧版本空响应只判 <code>UNSUPPORTED</code></td><td>SEC-09、SEC-11；P-06–P-10、C-01</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 id="design-client">3.7 客户端集成与构建</h3>
+
+    <p>Android 侧没有从零写 RDP 客户端，而是把 aFreeRDP 的 <code>freeRDPCore</code> 作为 <code>:modules:freerdp</code> 引入，保留其 <code>SessionActivity/SessionView</code>、键盘、剪贴板和 JNI 骨架，再补三块产品化能力：证书固定、输入法/触摸映射、MediaProjection 暂停恢复。这样做的代价是要处理一堆「库默认行为与产品预期不一致」的细节，收益是 RDP 协议栈、TLS、重连和渲染不需要自己维护。</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:26%">集成点</th><th>实现</th><th style="width:28%">踩过的坑 / 修正</th></tr></thead>
+        <tbody>
+          <tr><td>证书固定</td><td><code>CertificatePinning</code> 支持 <code>sha256:</code> 与 PEM；TLS 回调归一化后比较</td><td>FreeRDP 会把已信任证书写入 <code>known_hosts</code> 并跳过回调 → 每次连接前清空 <code>${HOME}/rdp-certs/server</code> 并设置 <code>ConfigPath</code></td></tr>
+          <tr><td>触摸 / 鼠标</td><td>手指点击、拖动、滚轮、右键映射</td><td>手指 tap 的 <code>buttonState=0</code> 需按左键；鼠标事件必须带 <code>PTR_FLAGS_MOVE</code>，否则 shadow 光标不动</td></tr>
+          <tr><td>软键盘 / 中文</td><td><code>SessionView</code> 补 <code>BaseInputConnection</code>；<code>requestFocus()</code> 后 <code>showSoftInput</code></td><td>工具栏抢焦点导致软键盘不弹；中文输入路径在模拟器上仅验证到文本注入，真机中文 IME 留 B7</td></tr>
+          <tr><td>MediaProjection 保活</td><td><code>pauseCapture/resumeCapture</code>；只在确有 VirtualDisplay/ImageReader 时暂停</td><td>切回不能重新申请录屏；20 次切换后授权次数仍为 1</td></tr>
+          <tr><td>重连</td><td>RDP 3×500 ms；VNC 客户端 5×200 ms；隧道流断开自动重建</td><td>重连循环 <code>in 1 until MAX</code> 漏掉第 0 次；<code>SessionState.connect</code> 需返回 boolean 才能把 setup 失败暴露为 <code>OnConnectionFailure</code></td></tr>
+          <tr><td>JNI 生命周期</td><td>图形回调判空 <code>context/gdi/primary_buffer</code>；Java 侧 <code>connected</code>/session 代际守卫</td><td>切回时 JNI 访问已释放 GDI 偶发 SIGSEGV；B6 加空指针守卫后 20 次切换无崩溃</td></tr>
+          <tr><td>隧道</td><td>非 Qt <code>TunnelManager</code> 与 PC 共用 <code>tunnelproto.h</code>；JNI <code>startTunnelForward/stopTunnelForward</code></td><td><code>expiresAt</code> 单位是毫秒；picojson <code>PICOJSON_USE_INT64</code> 必须所有 TU 一致；SecureConfig 需 <code>setCacheDir</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h4>FreeRDP 3.22 Android 构建</h4>
+
+    <p>构建脚本是 <code>android/scripts/build-freerdp-android.sh</code>，目标 ABI 为 <code>arm64-v8a</code> 与 <code>armeabi-v7a</code>，NDK 27.0.11902837、API 26、CMake 3.22.1、预编译 OpenSSL 1.1。<code>WITH_CHANNELS=ON</code> 是硬要求：FreeRDP 3.x 默认 <code>NetworkAutoDetect=true</code> 会强制 DeviceRedirection，若关闭 channels，运行时会因找不到 <code>librdpdr-client.so</code> 失败；现在 rdpdr 静态链接进 <code>libfreerdp-client3.so</code>。构建使用静态库、<code>WITH_SERVER=OFF</code>、<code>WITH_MEDIACODEC=ON</code>，NDK <code>llvm-strip</code> 后落入 <code>jniLibs</code>。</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:30%">项</th><th>结果</th></tr></thead>
+        <tbody>
+          <tr><td>可复现构建</td><td>两个 ABI 干净重建，<code>libfreerdp3</code>/<code>libfreerdp-client3</code>/<code>libwinpr3</code> 的 SHA-256 全部一致；修正点是把 WinPR 编入的 <code>CMAKE_INSTALL_PREFIX</code> 固定为 <code>/usr/local</code>，再用 <code>cmake --install --prefix</code> 重定向</td></tr>
+          <tr><td>APK 增量</td><td>arm64 debug 原生库 <b>4.03 MiB</b>；双 ABI 约 <b>6.9 MiB</b>，低于 15 MB 限值</td></tr>
+          <tr><td>模拟器验证</td><td>1080p/1440p 连接约 990 ms；重连 1070 ms；错误指纹 4 次尝试均 <code>TLS_FAILED(8)</code>；软键盘/硬件键文本到达 X</td></tr>
+          <tr><td>PC 构建依赖</td><td><code>debian/control</code> 增加 <code>freerdp3-dev</code>；运行时由 <code>${shlibs:Depends}</code> 带入 shadow/winpr 库；<code>ldd</code> 确认链接 <code>libfreerdp-shadow-subsystem3</code>/<code>libfreerdp-shadow3</code>/<code>libfreerdp3</code>/<code>libwinpr3</code></td></tr>
+          <tr><td>打包状态</td><td>未执行完整 <code>dpkg-buildpackage</code>（本机缺全部 Build-Depends）；B7 在打包机验证</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout warn">
+      <p><b>CMake 细节：</b><code>find_package(FreeRDP-Shadow)</code> 成功后 target 是 <code>freerdp-shadow</code>/<code>freerdp-shadow-subsystem</code>，判断要用 <code>if(TARGET ...)</code>，不能把带连字符的变量直接放进 <code>if()</code>；Debian 包还需显式提供 <code>FreeRDP_INCLUDE_DIR</code> 与 <code>WinPR_INCLUDE_DIR</code>。这些是实现期踩过的坑，已固化在 CMake 里。</p>
+    </div>
+  </section>
+
+  <!-- ======================= 4 VALIDATION ======================= -->
+  <section id="validation">
+    <div class="sec-head">
+      <div class="sec-no">04 · Validation</div>
+      <h2>实验验证：哪些指标真的达标了</h2>
+    </div>
+
+    <p>本章的数据全部来自 B1–B6 的交接记录与 <code>state.yaml</code>，报告编写时没有重新跑测试。这样做的好处是数字与当时的构建、镜像、Xvfb 状态严格对应；代价是读者需要把「记录值」和「当前 HEAD 复跑值」区分开。B7 的真机与打包复跑会另行记录。</p>
+
+    <h3 id="val-env">4.1 环境与方法</h3>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:18%">角色</th><th>环境</th><th style="width:30%">说明</th></tr></thead>
+        <tbody>
+          <tr><td><b>PC 基线</b></td><td>i7-10700 / 16 threads / Quadro P600 / X11</td><td>无目标机型，性能以本机为基线；不设最低机型门槛</td></tr>
+          <tr><td><b>Xvfb</b></td><td><code>:96</code> 1920×1080；<code>:93</code>/<code>:94</code> 2560×1440</td><td>Xvfb 的 XDamage=0，shadow 持续全屏轮询；真机 X11 预计不高于此</td></tr>
+          <tr><td><b>FreeRDP</b></td><td>3.22.0 .deb sysroot；shadow + <code>xfreerdp3</code></td><td>与 UOS V25 仓库版本一致；产品构建按系统依赖声明</td></tr>
+          <tr><td><b>Android</b></td><td>android-30 x86_64 模拟器（KVM，软件解码）</td><td>无真机；arm64 性能、硬解、真实输入延迟不能由模拟器代表</td></tr>
+          <tr><td><b>测试宿主</b></td><td><code>manager_tests</code> / <code>coop_tests</code> / <code>ctest</code>；Android JVM</td><td><code>PhoneHelperNotify</code> 等 DTK 对话框用例需 <code>QT_QPA_PLATFORM=offscreen</code>，是测试宿主限制</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout warn">
+      <p><b>读数的三个偏差方向：</b>① Xvfb 没有 XDamage/XShm，shadow 用 16 fps 全屏 <code>XGetImage</code>，CPU 可能高于真实 DDE 桌面；② 模拟器是软件解码，手机 PSS/CPU 不能代表 arm64 真机；③ 模拟器无高速摄像，PF-06 输入延迟无法测量。因此本报告把 1080p/1440p 的 PC 侧数字视为「保守但可用」，把手机侧数字视为「功能验证，不是性能结论」。</p>
+    </div>
+
+    <h3 id="val-coverage">4.2 测试覆盖</h3>
+
+    <p>测试矩阵按协议、PC 后端、状态机、Android、隧道、E2E、性能、安全、回归、兼容十类组织，共 123 个编号（P-01…C-06）。B6 交接时的主要套件结果如下：</p>
+
+    <figure>
+      <svg viewBox="0 0 900 470" role="img" aria-labelledby="fig9-title fig9-desc">
+        <title id="fig9-title">测试金字塔与套件规模</title>
+        <desc id="fig9-desc">底层单元测试覆盖协议、状态机、后端与 JVM；中层集成覆盖 shadow/Xvfb、manager 与 tunnel host；上层 E2E 覆盖模拟器与真实 GUI；顶层为 20 次切换与 30 分钟长稳。右侧列出各套件数量。</desc>
+        <defs>
+          <linearGradient id="pyr" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#0b7468"/>
+            <stop offset="1" stop-color="#0e8f80"/>
+          </linearGradient>
+        </defs>
+
+        <text x="20" y="26" font-family="Noto Sans CJK SC, sans-serif" font-size="13" font-weight="700" fill="#16232e">测试金字塔：从 632 项 PC 回归到 40 次真实切换</text>
+
+        <polygon points="330,55 410,135 250,135" fill="#0b7468"/>
+        <text x="330" y="103" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="11" font-weight="700" fill="#ffffff">手工 / 长稳</text>
+        <text x="330" y="121" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.2" fill="#d8f0ec">20 次切换 · 30 min</text>
+
+        <polygon points="250,135 410,135 470,225 190,225" fill="#2a9184"/>
+        <text x="330" y="178" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="11" font-weight="700" fill="#ffffff">E2E</text>
+        <text x="330" y="196" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.2" fill="#e0f2ef">模拟器 + 真实 PC GUI</text>
+
+        <polygon points="190,225 470,225 530,315 130,315" fill="#61b3a9"/>
+        <text x="330" y="268" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="11" font-weight="700" fill="#ffffff">集成</text>
+        <text x="330" y="286" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.2" fill="#eef8f6">shadow/Xvfb · manager · tunnel host</text>
+
+        <polygon points="130,315 530,315 590,405 70,405" fill="#a8d8d1"/>
+        <text x="330" y="358" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="11" font-weight="700" fill="#123f3a">单元</text>
+        <text x="330" y="376" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.2" fill="#2d5f59">protocol · state machine · backend · JVM</text>
+
+        <g font-family="Noto Sans CJK SC, sans-serif" font-size="10.2">
+          <rect x="630" y="70" width="240" height="52" rx="8" fill="#ffffff" stroke="#d5dde5"/>
+          <text x="646" y="90" font-size="14" font-weight="700" fill="#0b7468">632</text>
+          <text x="690" y="90" fill="#243544">PC coop_tests</text>
+          <text x="646" y="108" fill="#5d6d7c">623 pass / 9 skip / 0 fail</text>
+
+          <rect x="630" y="132" width="240" height="52" rx="8" fill="#ffffff" stroke="#d5dde5"/>
+          <text x="646" y="152" font-size="14" font-weight="700" fill="#0b7468">126</text>
+          <text x="690" y="152" fill="#243544">PC manager_tests</text>
+          <text x="646" y="170" fill="#5d6d7c">126/126，含 tunnel 8 + 脱敏 2</text>
+
+          <rect x="630" y="194" width="240" height="52" rx="8" fill="#ffffff" stroke="#d5dde5"/>
+          <text x="646" y="214" font-size="14" font-weight="700" fill="#0b7468">9/9</text>
+          <text x="696" y="214" fill="#243544">真实 shadow 套件</text>
+          <text x="646" y="232" fill="#5d6d7c">COO_TEST_FREERDP=1</text>
+
+          <rect x="630" y="256" width="240" height="52" rx="8" fill="#ffffff" stroke="#d5dde5"/>
+          <text x="646" y="276" font-size="14" font-weight="700" fill="#0b7468">25/25</text>
+          <text x="704" y="276" fill="#243544">Android JVM</text>
+          <text x="646" y="294" fill="#5d6d7c">含 20 循环与失败/超时分支</text>
+
+          <rect x="630" y="318" width="240" height="52" rx="8" fill="#ffffff" stroke="#d5dde5"/>
+          <text x="646" y="338" font-size="14" font-weight="700" fill="#0b7468">40</text>
+          <text x="676" y="338" fill="#243544">次切换</text>
+          <text x="646" y="356" fill="#5d6d7c">模拟器 20 + 真实 GUI 20</text>
+
+          <rect x="630" y="380" width="240" height="52" rx="8" fill="#ffffff" stroke="#d5dde5"/>
+          <text x="646" y="400" font-size="14" font-weight="700" fill="#0b7468">30 min</text>
+          <text x="704" y="400" fill="#243544">长稳</text>
+          <text x="646" y="418" fill="#5d6d7c">1080p 真实 GUI；1440p shadow</text>
+        </g>
+      </svg>
+      <figcaption><b>图 9</b>　测试金字塔。底层套件保证协议/状态机/后端的确定性，上层 20 次真实 GUI 切换和 30 min 长稳保证集成行为；未执行的真机项在 §4.8 单列。</figcaption>
+    </figure>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:26%">套件 / 组</th><th style="width:16%">结果</th><th>覆盖重点</th></tr></thead>
+        <tbody>
+          <tr><td><code>manager_tests</code>（PC）</td><td class="t-pass">126/126</td><td>隧道 host 测试 8 项、日志脱敏 2 项、manager/协议/状态机</td></tr>
+          <tr><td><code>coop_tests</code>（PC 全量）</td><td class="t-pass">623 pass / 9 skip / 0 fail</td><td>协议、后端、状态机、会话集成；跳过项为需真实 shadow/Xvfb 的用例</td></tr>
+          <tr><td>真实 shadow 套件</td><td class="t-pass">9/9</td><td><code>COO_TEST_FREERDP=1</code>；认证尝试上限、QHD 配置、接受路径</td></tr>
+          <tr><td><code>ctest -R 'manager_tests|coop_tests'</code></td><td class="t-pass">2/2</td><td>根 CMake <code>enable_testing()</code>；本地可直接跑</td></tr>
+          <tr><td>Android JVM</td><td class="t-pass">25/25</td><td><code>ControlSessionControllerTest</code>：20 循环、所有失败/超时/取消分支</td></tr>
+          <tr><td>模拟器 E2E</td><td class="t-pass">CYCLES_DONE 20</td><td>205/206/207/201 各 20；201 全 12；无 ANR/重复 controlId/残留流</td></tr>
+          <tr><td>真实 GUI E2E</td><td class="t-pass">CYCLES_DONE 20</td><td>真实投屏窗口 + 中文确认框；首轮人工允许后 19 轮无弹窗</td></tr>
+          <tr><td>1080p 30 min</td><td class="t-pass">28 点</td><td>CPU/RSS/PSS/隧道连接数；无断流/崩溃</td></tr>
+          <tr><td>1440p shadow 基准</td><td class="t-cond">通过，余量小</td><td>静态 95.65%、局部变化 159.33%、RSS 144.1 MiB；不含手机/隧道</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 id="val-switch">4.3 切换与交互验证</h3>
+
+    <p>切换验证分两层：模拟器 + PC harness 验证协议闭环和 20 次循环的确定性；真实 PC GUI + 真实投屏窗口验证「确认框、投屏窗口关闭/恢复、VNC 客户端重连」这些只有真实 UI 才有的行为。两层都跑 20 次，但看的指标不同。</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:28%">指标</th><th>模拟器 + harness（B5）</th><th>真实 PC GUI（B6）</th></tr></thead>
+        <tbody>
+          <tr><td>循环次数</td><td>20 / 20</td><td>20 / 20（1.5 s 节拍）</td></tr>
+          <tr><td>205 → CONTROLLING</td><td>700–1319 ms（mean 770）</td><td><b>497–655 ms</b>（第 2–20 轮）</td></tr>
+          <tr><td>207 → CAST</td><td>775–804 ms（mean 788，含 750 ms 模拟 VNC 重连）</td><td><b>421–469 ms</b></td></tr>
+          <tr><td>201 flag</td><td>全部 12（ASK_QUIET）</td><td>全部 12；206 全字段 <code>flag=30</code></td></tr>
+          <tr><td>确认框 / 授权</td><td>JVM 断言 pause/resume 各 20，授权 1 次</td><td>首轮人工允许 1 次；后续 19 轮无投屏/控制确认框；21 次 <code>onClientConnected</code></td></tr>
+          <tr><td>异常</td><td>无 ANR/崩溃/重复 controlId/残留隧道流</td><td>无崩溃/ANR/重复 controlId/残留流</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <figure>
+      <svg viewBox="0 0 920 440" role="img" aria-labelledby="fig10-title fig10-desc">
+        <title id="fig10-title">切换与重连时延</title>
+        <desc id="fig10-desc">真实 GUI 的 205 到控制桌面为 497 到 655 毫秒，207 到投屏为 421 到 469 毫秒；模拟器均值为 770 和 788 毫秒；隧道流重连为 862 和 909 毫秒；门禁 2 秒。</desc>
+        <defs>
+          <marker id="ar10" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#0b7468"/>
+          </marker>
+        </defs>
+
+        <text x="20" y="26" font-family="Noto Sans CJK SC, sans-serif" font-size="13" font-weight="700" fill="#16232e">切换 / 重连时延（ms，横轴 0–2000）</text>
+
+        <!-- axis -->
+        <line x1="260" y1="360" x2="860" y2="360" stroke="#8493a0" stroke-width="1"/>
+        <g font-family="Noto Sans CJK SC, sans-serif" font-size="9.5" fill="#8493a0">
+          <line x1="260" y1="360" x2="260" y2="366" stroke="#8493a0"/>
+          <text x="260" y="382" text-anchor="middle">0</text>
+          <line x1="410" y1="360" x2="410" y2="366" stroke="#8493a0"/>
+          <text x="410" y="382" text-anchor="middle">500</text>
+          <line x1="560" y1="360" x2="560" y2="366" stroke="#8493a0"/>
+          <text x="560" y="382" text-anchor="middle">1000</text>
+          <line x1="710" y1="360" x2="710" y2="366" stroke="#8493a0"/>
+          <text x="710" y="382" text-anchor="middle">1500</text>
+          <line x1="860" y1="360" x2="860" y2="366" stroke="#8493a0"/>
+          <text x="860" y="382" text-anchor="middle">2000</text>
+        </g>
+
+        <!-- gate -->
+        <line x1="860" y1="62" x2="860" y2="340" stroke="#a92c2c" stroke-width="1.4" stroke-dasharray="4 4"/>
+        <text x="852" y="54" text-anchor="end" font-family="Noto Sans CJK SC, sans-serif" font-size="10" font-weight="700" fill="#a92c2c">门禁 2000 ms</text>
+
+        <!-- rows -->
+        <g font-family="Noto Sans CJK SC, sans-serif" font-size="10.2" fill="#243544">
+          <text x="20" y="96">205 → 控制桌面</text>
+          <text x="20" y="112" font-size="9.2" fill="#5d6d7c">真实 GUI，第 2–20 轮</text>
+          <rect x="260" y="82" width="47" height="18" rx="9" fill="#0b7468"/>
+          <circle cx="260" cy="91" r="3" fill="#0b7468"/>
+          <circle cx="307" cy="91" r="3" fill="#0b7468"/>
+          <text x="316" y="96" font-size="10" fill="#0b7468">497–655</text>
+
+          <text x="20" y="146">207 → 投屏</text>
+          <text x="20" y="162" font-size="9.2" fill="#5d6d7c">真实 GUI，VNC 重连</text>
+          <rect x="260" y="132" width="36" height="18" rx="9" fill="#0b7468"/>
+          <circle cx="260" cy="141" r="3" fill="#0b7468"/>
+          <circle cx="296" cy="141" r="3" fill="#0b7468"/>
+          <text x="305" y="146" font-size="10" fill="#0b7468">421–469</text>
+
+          <text x="20" y="196">205 → 控制桌面</text>
+          <text x="20" y="212" font-size="9.2" fill="#5d6d7c">模拟器，mean 770</text>
+          <rect x="260" y="182" width="186" height="18" rx="9" fill="#c98a3a"/>
+          <circle cx="260" cy="191" r="3" fill="#a85a08"/>
+          <circle cx="446" cy="191" r="3" fill="#a85a08"/>
+          <text x="455" y="196" font-size="10" fill="#a85a08">700–1319</text>
+
+          <text x="20" y="246">207 → 投屏</text>
+          <text x="20" y="262" font-size="9.2" fill="#5d6d7c">模拟器，mean 788</text>
+          <rect x="260" y="232" width="32" height="18" rx="9" fill="#c98a3a"/>
+          <circle cx="260" cy="241" r="3" fill="#a85a08"/>
+          <circle cx="292" cy="241" r="3" fill="#a85a08"/>
+          <text x="301" y="246" font-size="10" fill="#a85a08">775–804</text>
+
+          <text x="20" y="296">隧道流重连</text>
+          <text x="20" y="312" font-size="9.2" fill="#5d6d7c">手机侧 / PC 侧</text>
+          <rect x="260" y="282" width="132" height="18" rx="9" fill="#1d3b5c"/>
+          <circle cx="392" cy="291" r="3" fill="#1d3b5c"/>
+          <text x="401" y="296" font-size="10" fill="#1d3b5c">862</text>
+          <rect x="260" y="314" width="146" height="14" rx="7" fill="#5b7fa3"/>
+          <circle cx="406" cy="321" r="3" fill="#1d3b5c"/>
+          <text x="415" y="325" font-size="10" fill="#1d3b5c">909</text>
+        </g>
+
+        <g font-family="Noto Sans CJK SC, sans-serif" font-size="9.5">
+          <rect x="260" y="398" width="12" height="12" rx="3" fill="#0b7468"/>
+          <text x="278" y="408" fill="#5d6d7c">真实 GUI</text>
+          <rect x="370" y="398" width="12" height="12" rx="3" fill="#c98a3a"/>
+          <text x="388" y="408" fill="#5d6d7c">模拟器（软件解码）</text>
+          <rect x="540" y="398" width="12" height="12" rx="3" fill="#1d3b5c"/>
+          <text x="558" y="408" fill="#5d6d7c">隧道重连</text>
+        </g>
+
+        <text x="20" y="432" font-family="Noto Sans CJK SC, sans-serif" font-size="9.5" fill="#8493a0">注：真实 GUI 首轮含人工点击确认 13.7 s，未计入系统时延；模拟器 207→CAST 含 debug driver 750 ms 模拟 VNC 重连。</text>
+      </svg>
+      <figcaption><b>图 10</b>　切换与重连时延。真实 GUI 的两个切换段都远低于 2 s 门禁；模拟器数值更高，主要受 debug 固定延迟和软件解码影响，不代表真机性能。</figcaption>
+    </figure>
+
+    <p>B4 隧道阶段还记录了建立时延：205 → 206 为 302 ms，206 → RDP 桌面为 780 ms；隧道流被强制 CLOSE 后，手机侧 0.86 s、PC 侧 0.91 s 重建。它们说明「控制信令 + 隧道 + RDP」三段串联时延仍在秒级以内。</p>
+
+    <p>还有一个容易被忽略的交互指标：<b>MediaProjection 授权次数</b>。20 次切换的 JVM 用例断言 <code>pause/resume</code> 各 20 次、授权仍为 1 次；真实 GUI 场景首轮人工允许后，后续 19 轮没有再次弹投屏或控制确认框。这说明「切换只暂停采集、不销毁服务」的设计在 UI 层也成立。</p>
+
+    <div class="callout risk">
+      <p><b>600 ms 极限节拍：</b>把切回节拍压到 600 ms 时，droidvnc-ng 旧客户端的断开回调可能滞后——新的 VNC 连接已经建立，但 <code>onClientConnected</code> 尚未触发，手机 10 s 后报 <code>cast resume timed out</code>（20 轮中曾在第 2/9 轮复现）。1.5 s 节拍 20/20 通过；正常人工操作间隔远大于 1.5 s，不影响发布路径。B7 计划把切回等待改为「VNC 帧/客户端事件双条件」，不再单依赖服务端回调时序。</p>
+    </div>
+
+    <h3 id="val-perf">4.4 性能</h3>
+
+    <p>1080p 是本期的主发布场景，数据来自真实 PC GUI + 真实投屏窗口的 30 min 控制；1440p 目前只有 shadow + <code>xfreerdp3</code> 直连基准，不含手机解码与隧道，所以不能把 95.65% 直接当成「手机 1440p 端到端」的结论。</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:30%">1080p 30 min（真实 GUI）</th><th>实测</th><th style="width:18%">门禁</th><th style="width:10%">结论</th></tr></thead>
+        <tbody>
+          <tr><td>PC CPU（单核占比）</td><td>17.18–18.00%，均值约 <b>17.6%</b>（28 点）</td><td>≤50%</td><td class="t-pass">通过</td></tr>
+          <tr><td>PC RSS</td><td>208,156 → 210,076 KB（<b>+1.9 MB / 30 min</b>）</td><td>≤300 MB</td><td class="t-pass">通过</td></tr>
+          <tr><td>手机 PSS</td><td>214,598–216,640 KB</td><td>—</td><td class="t-pass">平稳</td></tr>
+          <tr><td>隧道 / shadow 连接</td><td>全程 1 条；shadow 仅 <code>127.0.0.1:33900</code></td><td>单客户端</td><td class="t-pass">通过</td></tr>
+          <tr><td>断流 / 崩溃</td><td>无</td><td>0</td><td class="t-pass">通过</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:30%">1440p shadow 直连基准</th><th>实测</th><th style="width:18%">门禁</th><th style="width:10%">结论</th></tr></thead>
+        <tbody>
+          <tr><td>静态 CPU（首 60 s，含建连首帧）</td><td><b>95.65%</b> 单核</td><td>≤100%</td><td class="t-cond">通过，余量小</td></tr>
+          <tr><td>局部变化 CPU（1280×720 glxgears）</td><td><b>159.33%</b> 单核</td><td>≤250%</td><td class="t-pass">通过</td></tr>
+          <tr><td>shadow RSS</td><td>146,560 → 147,604 KB（<b>144.1 MiB</b>）</td><td>≤500 MB</td><td class="t-pass">通过</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p><b>口径提醒：</b>RQ1 预研的 1440p 静态约 57% 与 B6 的 95.65% 不是同一口径——前者是稳态单客户端的 shadow 进程 CPU，后者是首 60 s、含建连首帧的测量。本报告以 B6 更保守的口径作为门禁判断，两者不应直接比较。</p>
+
+    <figure>
+      <svg viewBox="0 0 900 410" role="img" aria-labelledby="fig11-title fig11-desc">
+        <title id="fig11-title">CPU 实测与门禁对比</title>
+        <desc id="fig11-desc">1080p 静态 17.6% 对 50% 门禁，1080p 全屏变化 168% 对 200%，1440p 静态 95.65% 对 100%，1440p 局部变化 159.33% 对 250%。</desc>
+        <text x="20" y="26" font-family="Noto Sans CJK SC, sans-serif" font-size="13" font-weight="700" fill="#16232e">CPU 实测 vs 门禁（单核占比，横轴 0–260%）</text>
+
+        <line x1="210" y1="330" x2="850" y2="330" stroke="#8493a0" stroke-width="1"/>
+        <g font-family="Noto Sans CJK SC, sans-serif" font-size="9.5" fill="#8493a0">
+          <line x1="210" y1="330" x2="210" y2="336" stroke="#8493a0"/>
+          <text x="210" y="352" text-anchor="middle">0</text>
+          <line x1="333" y1="330" x2="333" y2="336" stroke="#8493a0"/>
+          <text x="333" y="352" text-anchor="middle">50</text>
+          <line x1="456" y1="330" x2="456" y2="336" stroke="#8493a0"/>
+          <text x="456" y="352" text-anchor="middle">100</text>
+          <line x1="579" y1="330" x2="579" y2="336" stroke="#8493a0"/>
+          <text x="579" y="352" text-anchor="middle">150</text>
+          <line x1="702" y1="330" x2="702" y2="336" stroke="#8493a0"/>
+          <text x="702" y="352" text-anchor="middle">200</text>
+          <line x1="825" y1="330" x2="825" y2="336" stroke="#8493a0"/>
+          <text x="825" y="352" text-anchor="middle">250</text>
+        </g>
+
+        <g font-family="Noto Sans CJK SC, sans-serif" font-size="10.2">
+          <text x="20" y="96">1080p 静态</text>
+          <text x="20" y="112" font-size="9.2" fill="#5d6d7c">真实 GUI 30 min</text>
+          <rect x="210" y="82" width="43" height="22" rx="5" fill="#0b7468"/>
+          <text x="261" y="98" fill="#0b7468" font-weight="700">17.6%</text>
+          <line x1="333" y1="72" x2="333" y2="116" stroke="#a92c2c" stroke-width="1.2" stroke-dasharray="4 3"/>
+          <path d="M333 66 l5 6 l-5 6 l-5 -6 z" fill="#a92c2c"/>
+          <text x="333" y="60" text-anchor="middle" font-size="9" fill="#a92c2c">50</text>
+
+          <text x="20" y="156">1080p 全屏变化</text>
+          <text x="20" y="172" font-size="9.2" fill="#5d6d7c">RQ1 预研基线</text>
+          <rect x="210" y="142" width="414" height="22" rx="5" fill="#fbf0e0" stroke="#a85a08" stroke-dasharray="5 4"/>
+          <text x="632" y="158" fill="#a85a08" font-weight="700">168%</text>
+          <line x1="702" y1="132" x2="702" y2="176" stroke="#a92c2c" stroke-width="1.2" stroke-dasharray="4 3"/>
+          <path d="M702 126 l5 6 l-5 6 l-5 -6 z" fill="#a92c2c"/>
+          <text x="702" y="120" text-anchor="middle" font-size="9" fill="#a92c2c">200</text>
+
+          <text x="20" y="216">1440p 静态</text>
+          <text x="20" y="232" font-size="9.2" fill="#5d6d7c">shadow + xfreerdp 直连</text>
+          <rect x="210" y="202" width="235" height="22" rx="5" fill="#c98a3a"/>
+          <text x="466" y="218" fill="#a85a08" font-weight="700">95.65%</text>
+          <line x1="456" y1="192" x2="456" y2="236" stroke="#a92c2c" stroke-width="1.2" stroke-dasharray="4 3"/>
+          <path d="M456 186 l5 6 l-5 6 l-5 -6 z" fill="#a92c2c"/>
+          <text x="456" y="180" text-anchor="middle" font-size="9" fill="#a92c2c">100</text>
+
+          <text x="20" y="276">1440p 局部变化</text>
+          <text x="20" y="292" font-size="9.2" fill="#5d6d7c">1280×720 glxgears</text>
+          <rect x="210" y="262" width="392" height="22" rx="5" fill="#0b7468"/>
+          <text x="610" y="278" fill="#0b7468" font-weight="700">159.33%</text>
+          <line x1="825" y1="252" x2="825" y2="296" stroke="#a92c2c" stroke-width="1.2" stroke-dasharray="4 3"/>
+          <path d="M825 246 l5 6 l-5 6 l-5 -6 z" fill="#a92c2c"/>
+          <text x="825" y="240" text-anchor="middle" font-size="9" fill="#a92c2c">250</text>
+        </g>
+
+        <g font-family="Noto Sans CJK SC, sans-serif" font-size="9.5">
+          <rect x="210" y="374" width="12" height="12" rx="3" fill="#0b7468"/>
+          <text x="228" y="384" fill="#5d6d7c">通过</text>
+          <rect x="290" y="374" width="12" height="12" rx="3" fill="#c98a3a"/>
+          <text x="308" y="384" fill="#5d6d7c">通过但余量小</text>
+          <rect x="420" y="374" width="12" height="12" rx="3" fill="#fbf0e0" stroke="#a85a08" stroke-dasharray="3 2"/>
+          <text x="438" y="384" fill="#5d6d7c">预研基线（非 B6 复测）</text>
+          <line x1="600" y1="380" x2="612" y2="380" stroke="#a92c2c" stroke-width="1.2" stroke-dasharray="4 3"/>
+          <text x="618" y="384" fill="#5d6d7c">门禁线</text>
+        </g>
+        <text x="20" y="404" font-family="Noto Sans CJK SC, sans-serif" font-size="9.2" fill="#8493a0">1080p 全屏变化沿用 RQ1 的 Xvfb 单客户端基线 168%；1440p 为 shadow 直连，不含手机解码/隧道。</text>
+      </svg>
+      <figcaption><b>图 11</b>　CPU 实测与门禁。1080p 静态余量充足；1440p 静态 95.65% 距 100% 门禁只有约 4.35 个百分点，是当前最需要真机复核的指标。</figcaption>
+    </figure>
+
+    <figure>
+      <svg viewBox="0 0 900 350" role="img" aria-labelledby="fig12-title fig12-desc">
+        <title id="fig12-title">内存实测与门禁对比</title>
+        <desc id="fig12-desc">1080p PC RSS 205.2 MiB 对 300 MB 门禁，1440p shadow RSS 144.1 MiB 对 500 MB 门禁，手机 PSS 211.6 MiB。</desc>
+        <text x="20" y="26" font-family="Noto Sans CJK SC, sans-serif" font-size="13" font-weight="700" fill="#16232e">内存实测 vs 门禁（MiB，横轴 0–500）</text>
+
+        <line x1="250" y1="270" x2="830" y2="270" stroke="#8493a0" stroke-width="1"/>
+        <g font-family="Noto Sans CJK SC, sans-serif" font-size="9.5" fill="#8493a0">
+          <line x1="250" y1="270" x2="250" y2="276" stroke="#8493a0"/>
+          <text x="250" y="292" text-anchor="middle">0</text>
+          <line x1="366" y1="270" x2="366" y2="276" stroke="#8493a0"/>
+          <text x="366" y="292" text-anchor="middle">100</text>
+          <line x1="482" y1="270" x2="482" y2="276" stroke="#8493a0"/>
+          <text x="482" y="292" text-anchor="middle">200</text>
+          <line x1="598" y1="270" x2="598" y2="276" stroke="#8493a0"/>
+          <text x="598" y="292" text-anchor="middle">300</text>
+          <line x1="714" y1="270" x2="714" y2="276" stroke="#8493a0"/>
+          <text x="714" y="292" text-anchor="middle">400</text>
+          <line x1="830" y1="270" x2="830" y2="276" stroke="#8493a0"/>
+          <text x="830" y="292" text-anchor="middle">500</text>
+        </g>
+
+        <g font-family="Noto Sans CJK SC, sans-serif" font-size="10.2">
+          <text x="20" y="96">1080p PC RSS</text>
+          <text x="20" y="112" font-size="9.2" fill="#5d6d7c">208,156 → 210,076 KB</text>
+          <rect x="250" y="82" width="238" height="22" rx="5" fill="#0b7468"/>
+          <text x="496" y="98" fill="#0b7468" font-weight="700">205.2</text>
+          <line x1="598" y1="72" x2="598" y2="116" stroke="#a92c2c" stroke-width="1.2" stroke-dasharray="4 3"/>
+          <path d="M598 66 l5 6 l-5 6 l-5 -6 z" fill="#a92c2c"/>
+          <text x="598" y="60" text-anchor="middle" font-size="9" fill="#a92c2c">300</text>
+
+          <text x="20" y="156">1440p shadow RSS</text>
+          <text x="20" y="172" font-size="9.2" fill="#5d6d7c">146,560 → 147,604 KB</text>
+          <rect x="250" y="142" width="167" height="22" rx="5" fill="#0b7468"/>
+          <text x="425" y="158" fill="#0b7468" font-weight="700">144.1</text>
+          <line x1="830" y1="132" x2="830" y2="176" stroke="#a92c2c" stroke-width="1.2" stroke-dasharray="4 3"/>
+          <path d="M830 126 l5 6 l-5 6 l-5 -6 z" fill="#a92c2c"/>
+          <text x="822" y="120" text-anchor="end" font-size="9" fill="#a92c2c">500</text>
+
+          <text x="20" y="216">手机 PSS</text>
+          <text x="20" y="232" font-size="9.2" fill="#5d6d7c">214,598–216,640 KB（无门禁）</text>
+          <rect x="250" y="202" width="245" height="22" rx="5" fill="#1d3b5c"/>
+          <text x="503" y="218" fill="#1d3b5c" font-weight="700">211.6</text>
+        </g>
+
+        <text x="20" y="328" font-family="Noto Sans CJK SC, sans-serif" font-size="9.2" fill="#8493a0">PC RSS 为 1080p 30 min 末值（208,156→210,076 KB，+1.9 MB）；手机 PSS 为区间上限；1440p 为 shadow 直连，不含手机。</text>
+      </svg>
+      <figcaption><b>图 12</b>　内存余量。三个场景都远低于门禁；1080p 30 min 的 PC RSS 只增长 1.9 MB，说明进程内嵌 shadow 没有出现明显的会话级泄漏。</figcaption>
+    </figure>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:30%">阶段性 soak</th><th>结果</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td>B4 隧道 1080p 30 min</td><td>app PSS 138,367–140,429 KB；launcher RSS +11.4 MB（约 402 KB/min）；PID 不变</td><td>模拟器软件解码 + B2 harness；launcher 缓慢上升疑 FreeRDP/Qt 堆，B6 复核</td></tr>
+          <tr><td>B4 隧道 1440p 30 min</td><td>app PSS 189,431–204,220 KB（稳态 189–191 MB）；launcher RSS +8.7 MB（约 311 KB/min）；PID 不变</td><td>同上；无 ANR/崩溃</td></tr>
+          <tr><td>B6 真实 GUI 1080p 30 min</td><td>PC CPU 17.6%、PC RSS +1.9 MB、手机 PSS 214.6–216.6 MB</td><td>主发布场景；单隧道、shadow 仅回环</td></tr>
+          <tr><td>RQ2 aFreeRDP 1080p 30 min</td><td>VmRSS 248,048–261,016 KB（mean 255,716）；PID 不变；GC 后回落</td><td>纯客户端直连 shadow，不含隧道；用于验证 aFreeRDP 本身稳定性</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p>隧道开销沿用 RQ3 的实测：1080p 30 min 内 96,552 个视频 DATA（972.4 MB）、40,410 个输入 DATA（2.39 MB）、136,949 个 ACK；隧道层额外 <b>0.169%</b>，含 28 B 会话 FBE 信封为 <b>0.955%</b>，低于 10% 门禁。这个数字说明「把 RDP 塞进会话」不会成为带宽瓶颈，真正的瓶颈在 shadow 的 X11 采集/编码。</p>
+
+    <h3 id="val-reliability">4.5 可靠性与故障注入</h3>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:26%">场景</th><th>行为</th><th style="width:16%">结果</th></tr></thead>
+        <tbody>
+          <tr><td>PC 拒绝控制</td><td>手机收到 206 <code>error=2</code>，回投屏，无 shadow/隧道残留</td><td class="t-pass">通过</td></tr>
+          <tr><td>确认框 60 s 无操作</td><td>手机收到 206 <code>error=6</code>，回投屏</td><td class="t-pass">通过</td></tr>
+          <tr><td>隧道 / RDP 启动失败</td><td>208 对应错误；手机清理并回退；PC 停止 shadow、注销隧道</td><td class="t-pass">单测覆盖</td></tr>
+          <tr><td>控制中手机断网</td><td>手机 &lt;1 s 回 IDLE、停转发、关监听；B6 起 PC 会话 <code>PINGOUT</code> 立即停 shadow</td><td class="t-pass">通过</td></tr>
+          <tr><td>控制中 kill PC</td><td>手机约 0.5 s 回 IDLE、隧道停止、无崩溃；PC 重启后可重新投屏/控制</td><td class="t-pass">E-16</td></tr>
+          <tr><td>控制中 kill 手机</td><td>shadow 立即停止；手机重启后自动恢复，可重新投屏/控制</td><td class="t-pass">E-16</td></tr>
+          <tr><td>端口被占用</td><td>33900 起按序重试最多 8 个端口；仅绑定失败可重试</td><td class="t-pass">S-10</td></tr>
+          <tr><td>错误凭据 / 暴力尝试</td><td>每次拒绝；第 3 次发 <code>authFailed</code> 并停止 shadow</td><td class="t-pass">SEC-02/10</td></tr>
+          <tr><td>100 次空载启停</td><td>RSS 首载 +5.34 MB，预热后 10→100 次 +40 KB；fd/线程 0 增长</td><td class="t-pass">RQ1</td></tr>
+          <tr><td>隧道 10 MB 双向随机流</td><td>逐字节一致、全部 ACK；OPEN 超时 5005 ms；ASan/UBSan/leak 干净</td><td class="t-pass">T-02–T-04</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p>B6 之前最明显的可靠性缺口是「手机异常断开后 PC 侧旧客户端滞留约 39 s」：shadow 依赖 FreeRDP 传输超时才释放 <code>maxClientsConnected=1</code> 的连接，期间重新 205 会被 <code>connection limit [1]</code> 拒绝。B6 改为在会话 <code>PINGOUT</code>/断连时主动调用 <code>onPeerDisconnected()</code>，把窗口从「传输超时」缩短到「会话层发现即停」，E-16 实测立即释放。</p>
+
+    <h3 id="val-security">4.6 安全验证</h3>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:9%">ID</th><th style="width:34%">结论</th><th>证据 / 说明</th></tr></thead>
+        <tbody>
+          <tr><td>SEC-01</td><td class="t-pass">通过</td><td>控制中仅 <code>127.0.0.1:33900</code>；无 <code>0.0.0.0</code> RDP 监听；51598 是既有会话端口，不是 RDP</td></tr>
+          <tr><td>SEC-02</td><td class="t-pass">通过</td><td>错误凭据被拒；达到 <code>authMaxAttempts</code> 后发 <code>authFailed</code> 停后端</td></tr>
+          <tr><td>SEC-03</td><td class="t-pass">通过</td><td>206 <code>expiresAt</code> 600 s；过期凭据拒绝；现有连接不强制断开</td></tr>
+          <tr><td>SEC-04</td><td class="t-pass">通过</td><td>207/208 后 shadow 停止、端口关闭；旧凭据无法再连</td></tr>
+          <tr><td>SEC-05</td><td class="t-pass">通过</td><td>Android 证书固定；错误指纹 <code>TLS_FAILED</code>（B3/RQ2，JVM/模拟器）</td></tr>
+          <tr><td>SEC-06</td><td class="t-pass">通过</td><td>日志中 <code>password</code>/<code>certFingerprint</code>/<code>auth</code> 为 <code>&lt;redacted&gt;</code>；PIN 不再打印</td></tr>
+          <tr><td>SEC-07</td><td class="t-pass">通过</td><td><code>shadow.key</code> 0600（单测断言 + 现场 <code>stat</code>）</td></tr>
+          <tr><td>SEC-08</td><td class="t-pass">通过</td><td>隧道只允许 <code>rdp</code> 服务，不能指定 host/port</td></tr>
+          <tr><td>SEC-09</td><td class="t-pass">通过</td><td>协议畸形/缺字段/非法 controlId/未知字段单测；无崩溃</td></tr>
+          <tr><td>SEC-10</td><td class="t-pass">通过</td><td>单凭据最多 3 次，失败即失效；成功连接后计数清零</td></tr>
+          <tr><td>SEC-11</td><td class="t-pass">通过</td><td>旧 PC 对 205 回空响应，手机判 <code>UNSUPPORTED</code> 并回投屏</td></tr>
+          <tr><td>SEC-12</td><td class="t-pass">通过</td><td>会话断开时清 201 暂存、停 shadow/隧道、回 Idle</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p>现场日志复核用 <code>grep '\"password\":\"\|\"certFingerprint\":\"\|\"auth\":\"'</code> 只看到 <code>&lt;redacted&gt;</code>，没有明文凭据或完整指纹。这一条比单测更重要：日志脱敏一旦漏掉一个字段，凭据就会在用户不知情的情况下落到磁盘或诊断包里。</p>
+
+    <h3 id="val-compat">4.7 兼容与回归</h3>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:24%">场景</th><th>期望 / 结果</th><th style="width:18%">状态</th></tr></thead>
+        <tbody>
+          <tr><td>新手机 + 旧 PC</td><td>205 得到空响应 → 手机判 <code>UNSUPPORTED</code>，只发一次 205，投屏保持正常</td><td class="t-pass">C-01 / A-02 覆盖</td></tr>
+          <tr><td>旧手机 + 新 PC</td><td>旧手机不发 205–208；新 PC 不主动发控制；投屏/传输行为不变</td><td class="t-pass">代码路径未改</td></tr>
+          <tr><td>v=2</td><td>205 → 206 <code>UNSUPPORTED</code>；206 → 208 <code>PROTOCOL_ERROR</code></td><td class="t-pass">P-09 / C-03</td></tr>
+          <tr><td>缺字段 / 未知字段</td><td>缺必填拒绝；未知字段忽略；不崩溃</td><td class="t-pass">P-06 / P-08 / C-04</td></tr>
+          <tr><td>快速 205/207</td><td>无重复 shadow/隧道；幂等</td><td class="t-pass">C-05 / M-05</td></tr>
+          <tr><td>投屏 201–203</td><td>首次确认、窗口、停止语义不变</td><td class="t-pass">REG-01（单测/代码路径）</td></tr>
+          <tr><td>文件传输 / PC-PC 协同</td><td>路径未改；全量单测通过</td><td class="t-cond">未做真实 E2E 复测</td></tr>
+          <tr><td>多语言</td><td>设置项、控制确认框补 zh_CN；中英文现场确认</td><td class="t-pass">REG-07（部分）</td></tr>
+          <tr><td>打包 / 依赖</td><td><code>freerdp3-dev</code> 已加入 Build-Depends；<code>ldd</code> 确认运行时库；无新增入站端口</td><td class="t-cond">完整 dpkg 待 B7</td></tr>
+          <tr><td>Android ABI</td><td>arm64-v8a + armeabi-v7a；可复现构建；APK 增量 6.9 MiB</td><td class="t-pass">RQ2</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 id="val-gaps">4.8 未验证项与偏差</h3>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:27%">未验证项</th><th style="width:17%">现状</th><th>影响 / B7 动作</th></tr></thead>
+        <tbody>
+          <tr><td>真机 1080p/1440p PF-01–PF-09</td><td class="t-fail">未测（无真机）</td><td>当前只有模拟器 + Xvfb；B7 在真机复跑，重点 PF-03/PF-06/PF-08</td></tr>
+          <tr><td>H.264 / MediaCodec 运行路径</td><td class="t-fail">未触发</td><td>当前 shadow 走 RemoteFX，H.264 关闭；真机验证硬解/带宽/CPU</td></tr>
+          <tr><td>中文软键盘 / IME</td><td class="t-cond">模拟器文本注入通过</td><td>真机中文候选、组合键、回车/退格需复测（A-09）</td></tr>
+          <tr><td>输入延迟 PF-06</td><td class="t-fail">未测</td><td>模拟器无高速摄像；真机用时间戳/高速摄像测 &lt;100 ms</td></tr>
+          <tr><td>1440p 端到端 30 min</td><td class="t-fail">未测</td><td>现有 1440p 为 shadow 直连；手机解码 + 隧道 + 30 min 留 B7</td></tr>
+          <tr><td>完整 <code>dpkg-buildpackage</code></td><td class="t-fail">未执行</td><td>本机缺全部 Build-Depends；B7 在 OBS/打包机验证</td></tr>
+          <tr><td>外部 CI 的 <code>ctest</code></td><td class="t-fail">未接入</td><td>本地 <code>ctest</code> 可用；GitHub reusable workflow 仍只构建发行包，需平台侧加一步</td></tr>
+          <tr><td>T-08 控制 + 文件传输并发</td><td class="t-fail">未复测</td><td>隧道单 peer/单服务；B7 复测并发是否串流/阻断</td></tr>
+          <tr><td>600 ms 极限切回</td><td class="t-cond">可复现竞争</td><td>1.5 s 节拍 20/20；B7 改为 VNC 帧/客户端事件双条件</td></tr>
+          <tr><td>4K / Wayland / 剪贴板 / 音频 / 多屏 / 公网</td><td class="t-muted">范围外</td><td>不作为本期验收；Wayland 输入注入是独立课题</td></tr>
+          <tr><td><code>PhoneHelperNotify</code> Xvfb 崩溃</td><td class="t-muted">测试宿主限制</td><td>用 <code>QT_QPA_PLATFORM=offscreen</code>；产品 GUI 不受影响</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout neutral">
+      <p><b>结论的边界：</b>本报告能证明「X11 1080p 的控制链路在模拟器 + Xvfb + 真实 PC GUI 下可用，且 PC 侧性能达标」；不能证明「任意 arm64 真机在 1440p 下 30 fps、输入延迟 &lt;100 ms、H.264 硬解正常」。后者需要 B7 的真机数据，不能用模拟器数字外推。</p>
+    </div>
+  </section>
+
+  <!-- ======================= 5 FIVE PROPERTIES ======================= -->
+  <section id="five">
+    <div class="sec-head">
+      <div class="sec-no">05 · Assessment</div>
+      <h2>五性评估：可靠性、安全性、性能效率、可维护性、可移植性</h2>
+    </div>
+
+    <p>「五性」在不同团队里有不同口径。本报告按本项目的决策需要取五个维度：<b>可靠性</b>（能不能稳定跑住）、<b>安全性</b>（会不会引入新的攻击面）、<b>性能效率</b>（资源与响应是否可接受）、<b>可维护性</b>（后续改得动、测得住）、<b>可移植性与兼容性</b>（能上哪些平台、旧版本怎么办）。可测试性并入可维护性，不单列。</p>
+
+    <h3 id="five-method">5.1 评分口径</h3>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:10%">分值</th><th style="width:20%">含义</th><th>判定标准</th></tr></thead>
+        <tbody>
+          <tr><td class="num">5</td><td>充分验证</td><td>目标场景内指标有余量，异常路径有测试，无已知阻塞</td></tr>
+          <tr><td class="num">4</td><td>通过，有边界</td><td>目标场景通过，但存在已量化的余量偏小、个别未测项或非阻塞限制</td></tr>
+          <tr><td class="num">3</td><td>有条件可用</td><td>关键平台/场景未覆盖，或依赖外部条件；可发布但需明确声明</td></tr>
+          <tr><td class="num">2</td><td>不足</td><td>目标场景有未达标项，需要返工或降范围</td></tr>
+          <tr><td class="num">1</td><td>不满足</td><td>方案不可行或引入不可接受的风险</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 id="five-score">5.2 评分与证据</h3>
+
+    <figure>
+      <svg viewBox="0 0 760 580" role="img" aria-labelledby="fig13-title fig13-desc">
+        <title id="fig13-title">五性评估雷达图</title>
+        <desc id="fig13-desc">可靠性 4.0，安全性 4.5，性能效率 4.0，可维护性 4.5，可移植性与兼容性 3.5，综合 4.1 分（满分 5）。</desc>
+        <text x="20" y="26" font-family="Noto Sans CJK SC, sans-serif" font-size="13" font-weight="700" fill="#16232e">五性雷达：综合 4.1 / 5</text>
+
+        <!-- axes -->
+        <g stroke="#c3ced8" stroke-width="1">
+          <line x1="380" y1="310" x2="380" y2="120"/>
+          <line x1="380" y1="310" x2="560.7" y2="251.3"/>
+          <line x1="380" y1="310" x2="491.7" y2="463.7"/>
+          <line x1="380" y1="310" x2="268.3" y2="463.7"/>
+          <line x1="380" y1="310" x2="199.3" y2="251.3"/>
+        </g>
+
+        <!-- grid -->
+        <g fill="none" stroke="#d5dde5" stroke-width="1">
+          <polygon points="380,276 412.3,299.5 400.0,337.5 360.0,337.5 347.7,299.5"/>
+          <polygon points="380,242 444.7,289.0 420.0,365.0 340.0,365.0 315.3,289.0"/>
+          <polygon points="380,208 477.0,278.5 440.0,392.5 320.0,392.5 283.0,278.5"/>
+          <polygon points="380,174 509.3,268.0 459.9,420.0 300.1,420.0 250.7,268.0"/>
+          <polygon points="380,140 541.7,257.5 479.9,447.5 280.1,447.5 218.3,257.5"/>
+        </g>
+
+        <!-- score polygon -->
+        <polygon points="380,174 525.5,262.7 459.9,420.0 290.1,433.8 266.8,273.2" fill="#0b7468" fill-opacity=".16" stroke="#0b7468" stroke-width="2"/>
+        <g fill="#0b7468">
+          <circle cx="380" cy="174" r="5"/>
+          <circle cx="525.5" cy="262.7" r="5"/>
+          <circle cx="459.9" cy="420.0" r="5"/>
+          <circle cx="290.1" cy="433.8" r="5"/>
+          <circle cx="266.8" cy="273.2" r="5"/>
+        </g>
+
+        <!-- labels -->
+        <g font-family="Noto Sans CJK SC, sans-serif">
+          <text x="380" y="112" text-anchor="middle" font-size="12" font-weight="700" fill="#16232e">可靠性</text>
+          <text x="380" y="128" text-anchor="middle" font-size="11" fill="#0b7468">4.0</text>
+
+          <text x="566" y="238" font-size="12" font-weight="700" fill="#16232e">安全性</text>
+          <text x="566" y="254" font-size="11" fill="#0b7468">4.5</text>
+
+          <text x="520" y="482" text-anchor="middle" font-size="12" font-weight="700" fill="#16232e">性能效率</text>
+          <text x="520" y="498" text-anchor="middle" font-size="11" fill="#0b7468">4.0</text>
+
+          <text x="240" y="482" text-anchor="middle" font-size="12" font-weight="700" fill="#16232e">可维护性</text>
+          <text x="240" y="498" text-anchor="middle" font-size="11" fill="#0b7468">4.5</text>
+
+          <text x="190" y="238" text-anchor="end" font-size="12" font-weight="700" fill="#16232e">可移植性 / 兼容性</text>
+          <text x="190" y="254" text-anchor="end" font-size="11" fill="#0b7468">3.5</text>
+        </g>
+
+        <!-- scale -->
+        <g font-family="Noto Sans CJK SC, sans-serif" font-size="8.5" fill="#8493a0">
+          <text x="386" y="279" text-anchor="start">1</text>
+          <text x="386" y="245" text-anchor="start">2</text>
+          <text x="386" y="211" text-anchor="start">3</text>
+          <text x="386" y="177" text-anchor="start">4</text>
+          <text x="386" y="143" text-anchor="start">5</text>
+        </g>
+
+        <text x="20" y="548" font-family="Noto Sans CJK SC, sans-serif" font-size="9.5" fill="#8493a0">评分依据：B1–B6 交接记录中的测试、性能、安全与兼容数据；未测项按「目标场景内未覆盖」扣分，不按「实现难度」加分。</text>
+      </svg>
+      <figcaption><b>图 13</b>　五性雷达。安全性与可维护性最高，可移植性受 X11/Wayland/4K 范围限制最低；综合 4.1 表示「目标场景可用，但有明确边界」。</figcaption>
+    </figure>
+
+    <div class="callout">
+      <p><b>综合分 4.1 / 5：</b>计算方式为五项等权平均（(4.0 + 4.5 + 4.0 + 4.5 + 3.5) / 5 = 4.1）。这个分数不用于跨项目比较，只用于说明本项目的短板在「可移植性/兼容性」，而不是「功能能不能用」。</p>
+    </div>
+
+    <h3 id="five-detail">5.3 分项评估</h3>
+
+    <div class="score-grid">
+      <div class="score">
+        <div class="top"><h4>可靠性</h4><div class="s">4.0<small>/5</small></div></div>
+        <p><b>证据：</b>模拟器 20 次 + 真实 GUI 20 次切换；1080p 30 min 无断流/崩溃；E-16 双端 kill 后状态清理与恢复；隧道 10 MB 双向随机流逐字节一致；100 次空载启停 fd/线程 0 增长；B6 主动停 shadow 消除 39 s 旧客户端窗口。</p>
+        <p><b>扣分项：</b>600 ms 极限节拍仍可复现 droidvnc-ng 回调滞后；真机 30 min、1440p 端到端未测；没有多小时浸泡数据。</p>
+        <div class="verdict good">结论：良好，发布前补齐真机长稳</div>
+      </div>
+
+      <div class="score">
+        <div class="top"><h4>安全性</h4><div class="s">4.5<small>/5</small></div></div>
+        <p><b>证据：</b>SEC-01–12 全部通过；shadow 仅回环、无 <code>0.0.0.0</code>；TLS + 自定义 <code>Authenticate</code>；一次性凭据 TTL 600 s、3 次失败停止；证书指纹固定；日志脱敏；<code>shadow.key</code> 0600；隧道白名单。</p>
+        <p><b>扣分项：</b>会话 PIN 仍是既有硬编码（非本功能引入，但仍是会话级风险）；NAT/地址不一致可能触发 <code>PROTOCOL_ERROR</code>；205 JSON 损坏时只能判 <code>UNSUPPORTED</code>；未做独立渗透测试。</p>
+        <div class="verdict good">结论：优秀，残余风险已登记</div>
+      </div>
+
+      <div class="score">
+        <div class="top"><h4>性能效率</h4><div class="s">4.0<small>/5</small></div></div>
+        <p><b>证据：</b>1080p 静态 17.6% vs ≤50%；PC RSS 205.2 MiB vs ≤300 MB；1440p 静态 95.65% vs ≤100%、局部 159.33% vs ≤250%；隧道额外开销 0.169%/0.955%；切换 &lt;2 s；隧道重连 0.86/0.91 s。</p>
+        <p><b>扣分项：</b>1440p 静态距门禁仅 4.35 个百分点；1080p 全屏变化 168% vs 200% 余量也有限；输入延迟未测；H.264 未启用；4K 不可行。</p>
+        <div class="verdict cond">结论：1080p 良好，1440p 条件通过</div>
+      </div>
+
+      <div class="score">
+        <div class="top"><h4>可维护性</h4><div class="s">4.5<small>/5</small></div></div>
+        <p><b>证据：</b>协议/状态机/接口/测试矩阵冻结为 v1；<code>RemoteControlServer</code> 后端抽象让 G1 可切换；单一 PC/手机状态机；632 + 126 + 25 项测试；<code>ctest</code> 本地可跑；B5/B6 报告、<code>log.md</code>、<code>state.yaml</code> 形成接力闭环；Android 构建可复现。</p>
+        <p><b>扣分项：</b>外部 CI 尚未接 <code>ctest</code>；DTK 对话框用例在 Xvfb 下需 offscreen；部分验证依赖临时 harness/debug Activity；CMake 的 FreeRDP-Shadow 连字符与 include 目录是隐性知识。</p>
+        <div class="verdict good">结论：优秀，工程化程度高</div>
+      </div>
+
+      <div class="score" style="grid-column:1/-1">
+        <div class="top"><h4>可移植性与兼容性</h4><div class="s">3.5<small>/5</small></div></div>
+        <p><b>证据：</b>Android <code>arm64-v8a</code> + <code>armeabi-v7a</code>，干净重建 SHA-256 一致；X11 1080p/1440p；新手机/旧 PC、旧手机/新 PC、v=2、缺字段/未知字段均有定义；Debian 增加 <code>freerdp3-dev</code>，无新增入站端口；APK 原生库 6.9 MiB &lt;15 MB。</p>
+        <p><b>扣分项：</b>只支持 X11 单主屏；Wayland 无虚拟键鼠，输入注入是硬阻塞；4K 不支持；剪贴板/音频/多屏/公网不做；完整 <code>dpkg-buildpackage</code> 未跑；真机 ABI 性能未测；PC 端非 Linux/X11 平台不在本期。</p>
+        <div class="verdict cond">结论：有条件可用，边界必须在发布说明中写清</div>
+      </div>
+    </div>
+
+    <h3>5.4 五性结论</h3>
+
+    <p>这套方案的五性短板不在功能，而在<b>平台边界</b>：X11 1080p 的可靠性、安全性和性能都有足够证据；1440p 是「通过但余量小」；Wayland、4K、剪贴板、音频、多屏、公网都不在本期。只要发布说明把边界写清楚，五性 4.1 分足以支撑「X11 1080p 发布、1440p 条件发布」的判断；如果对外宣称「手机可以控制任意 UOS 桌面」，则与事实不符，也会把 Wayland 的输入注入风险转嫁给用户。</p>
+  </section>
+
+  <!-- ======================= 6 SUMMARY ======================= -->
+  <section id="summary">
+    <div class="sec-head">
+      <div class="sec-no">06 · Summary</div>
+      <h2>小结：技术可行，发布要带着边界</h2>
+    </div>
+
+    <h3 id="sum-conclusion">6.1 技术结论</h3>
+
+    <p>FreeRDP Shadow 路线在 X11、1080p/1440p、单主屏、局域网场景下<b>技术可行且已完成工程闭环</b>。PC 侧进程内嵌 shadow 没有出现不可接受的稳定性或内存问题；手机侧 aFreeRDP 能覆盖连接、渲染、输入、软键盘、证书固定和重连；RDP 走既有会话隧道，既避开了 NAT 直连，也没有新增入站端口；205–208 + 201 <code>ASK_QUIET</code> 的切换协议在 20 次模拟器循环和 20 次真实 GUI 循环中都没有出现重复授权、重复 <code>controlId</code> 或残留流。</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:12%">门禁</th><th style="width:20%">结论</th><th>依据</th></tr></thead>
+        <tbody>
+          <tr><td><b>G1</b></td><td class="t-pass">进程内嵌</td><td>1080p 30 min PC RSS +1.9 MB；接口后端无关，必要时可切 helper</td></tr>
+          <tr><td><b>G2</b></td><td class="t-pass">隧道唯一</td><td>shadow 仅 <code>127.0.0.1</code>；手机只连隧道本地端口；无新增入站端口</td></tr>
+          <tr><td><b>G3</b></td><td class="t-cond">条件通过</td><td>1080p E2E + 30 min、1440p shadow 基准通过；真机 1440p/H.264/输入延迟留 B7</td></tr>
+          <tr><td><b>G4</b></td><td class="t-pass">GO</td><td>B1 规范评审通过，B2/B3/B4 已释放并完成</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p>用一句话概括性能：<b>1080p 的 CPU/内存/切换时延都有充足余量；1440p 的 shadow 静态 CPU 是当前最紧的指标（95.65% vs 100%）；4K 在 stock shadow 下不可行（预研 445%、RSS 850 MB），不在本期。</b></p>
+
+    <h3 id="sum-release">6.2 发布建议</h3>
+
+    <div class="two-col">
+      <div>
+        <h4><span class="tag green">GO</span>　X11 · 1080p</h4>
+        <p>功能、性能、安全、兼容均有实测支撑。建议作为本期主发布场景，发布说明明确「X11、单主屏、1080p」。</p>
+      </div>
+      <div>
+        <h4><span class="tag amber">条件 GO</span>　X11 · 1440p</h4>
+        <p>shadow 直连基准通过但余量小；手机端 1440p 端到端、H.264、30 min 未测。建议在真机复跑 PF-03/PF-04 后再对外承诺。</p>
+      </div>
+    </div>
+
+    <div class="callout risk">
+      <p><b>NO-GO（本期）：</b>4K、Wayland/treeland、剪贴板、音频、多屏选择、公网穿透。不是「以后再说」的客气话，而是当前技术条件下没有闭环路径：4K 受 X11 采集/编码限制，Wayland 缺虚拟键鼠，剪贴板在 3.22 shadow 中根本没有 cliprdr。</p>
+    </div>
+
+    <h4>B7 发布前收口清单</h4>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:30%">事项</th><th style="width:26%">验收</th><th style="width:14%">状态</th></tr></thead>
+        <tbody>
+          <tr><td>真机 1080p/1440p PF-01–PF-09</td><td>CPU/RSS/帧率/输入延迟/切换时延达标；1440p 30 min</td><td class="t-fail">待执行</td></tr>
+          <tr><td>A-09 中文软键盘 / IME</td><td>中文候选、组合键、回车/退格进入 PC 焦点应用</td><td class="t-fail">待执行</td></tr>
+          <tr><td>H.264 / MediaCodec 运行路径</td><td>真机硬解可用；带宽/CPU 对比 RemoteFX</td><td class="t-fail">待执行</td></tr>
+          <tr><td>打包机 <code>dpkg-buildpackage</code></td><td>Build-Depends 完整；安装/卸载/依赖解析通过</td><td class="t-fail">待执行</td></tr>
+          <tr><td>外部 CI 增加 <code>ctest</code></td><td><code>cmake -DDOTEST=ON && ctest -R 'manager_tests|coop_tests'</code></td><td class="t-fail">待接入</td></tr>
+          <tr><td>600 ms 切回竞争</td><td>改为 VNC 帧/客户端事件双条件；600 ms 节拍 20/20</td><td class="t-cond">待修</td></tr>
+          <tr><td>T-08 控制 + 文件传输并发</td><td>两服务不串流；控制优先不阻断</td><td class="t-fail">待复测</td></tr>
+          <tr><td>技术调研报告评审</td><td>本报告通过评审并归档</td><td class="t-cond">本稿</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 id="sum-lessons">6.3 工程经验：这次踩过的坑</h3>
+
+    <p>这些坑大多不是「代码写错」，而是「库的默认行为与产品预期不一致」。它们已经修在代码里，但值得在后续类似项目中提前检查。</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:34%">现象</th><th>原因 / 修正</th></tr></thead>
+        <tbody>
+          <tr><td>Android 运行时找不到 <code>librdpdr-client.so</code></td><td>FreeRDP 3.x 默认 <code>NetworkAutoDetect=true</code> 强制 DeviceRedirection；构建必须 <code>WITH_CHANNELS=ON</code>，rdpdr 静态链接</td></tr>
+          <tr><td>证书指纹固定被绕过，错误指纹仍能连上</td><td>FreeRDP 把已信任证书写入 <code>known_hosts</code> 并跳过回调；每次连接前清空 <code>${HOME}/rdp-certs/server</code> 并设置 <code>ConfigPath</code></td></tr>
+          <tr><td>手指点击无效 / shadow 光标不动</td><td>tap 的 <code>buttonState=0</code> 需按左键；鼠标事件必须带 <code>PTR_FLAGS_MOVE</code></td></tr>
+          <tr><td>NLA + SAM v2 认证失败</td><td>3.22 下 MIC 校验不通过；改 TLS + 自定义 <code>Authenticate</code>，关闭 NLA/RDP security</td></tr>
+          <tr><td>1440p 静态 CPU 余量很小</td><td>3.22 X11 后端硬关闭 XShm/XDamage，16 fps 全屏 <code>XGetImage</code>；需要真机复核或后续补 XDamage</td></tr>
+          <tr><td>凭据刚发就被判过期</td><td>协议 <code>expiresAt</code> 是 Unix epoch 毫秒，B3 默认时钟按秒；统一毫秒</td></tr>
+          <tr><td>隧道 <code>stream</code> 字段解析失败</td><td><code>PICOJSON_USE_INT64</code> 必须在同一 <code>.so</code> 的所有 TU 一致，否则按 double 解析</td></tr>
+          <tr><td>Android SSL context 崩溃</td><td>SecureConfig 默认落到不可写的 <code>/data/local/tmp</code>；JNI <code>setCacheDir</code> 指向应用 cacheDir</td></tr>
+          <tr><td>停止 shadow 时崩溃 / 死锁</td><td><code>shadow_server_stop</code> 会等待客户端线程；不能在 shadow 回调里调用 <code>stop()</code>（join 自身）；stop 后保留 200 ms grace</td></tr>
+          <tr><td>手机断网后 PC 约 39 s 才释放旧客户端</td><td>shadow 依赖 FreeRDP 传输超时；B6 在会话 <code>PINGOUT</code>/断连时主动 <code>onPeerDisconnected()</code></td></tr>
+          <tr><td>CMake 找不到 FreeRDP shadow target</td><td><code>find_package(FreeRDP-Shadow)</code> 成功后 target 为 <code>freerdp-shadow</code>/<code>freerdp-shadow-subsystem</code>；用 <code>if(TARGET ...)</code>，并补 <code>FreeRDP_INCLUDE_DIR</code>/<code>WinPR_INCLUDE_DIR</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 id="sum-future">6.4 后续工作</h3>
+
+    <ul>
+      <li><b>Wayland：</b>当前阻塞在输入注入。可行方向是 uinput helper（需要权限/安全评审）或 compositor/libei 支持；采集侧 treeland 已有 capture 协议，难度低于输入。</li>
+      <li><b>4K：</b>stock shadow 的 X11 采集 + 软件编码不可行（445% CPU、850 MB RSS）。需要服务端下采样 + VAAPI/NVENC 硬件编码，或自定义后端；本期不做。</li>
+      <li><b>剪贴板/音频：</b>3.22 shadow 无 cliprdr，需要回移 master 的 <code>shadow_cliprdr.c</code>；音频侧 rdpsnd/audin 已有，但产品语义（是否默认开启、权限提示）要单独设计。</li>
+      <li><b>多显示器：</b>当前只共享主屏；多屏需要选择 UI、分辨率协商和窗口映射，不是简单放开 D12。</li>
+      <li><b>输入延迟与 H.264：</b>真机测 PF-06；评估 MediaCodec 硬解、RemoteFX/GFX 的取舍，以及 shadow 侧编码参数。</li>
+      <li><b>公网：</b>本期只做 LAN + 既有会话；公网需要中继/穿透与额外的身份认证，不能直接把 51598 暴露。</li>
+      <li><b>工程化：</b>把 <code>ctest</code> 接进外部 CI，把 <code>dpkg-buildpackage</code> 纳入发布流水线，把临时 harness 收敛成可维护的测试资产。</li>
+    </ul>
+
+    <h3>6.5 结语</h3>
+
+    <p>「手机控制 PC」不是一个单点功能，而是把采集、编码、输入注入、认证、隧道、状态机、UI 和兼容性串起来的一条链路。FreeRDP Shadow 让这条链路在 X11 1080p 上以可接受的成本跑通，也把边界暴露得很清楚：1440p 余量小，4K 不可行，Wayland 缺输入，剪贴板/音频没做。把这些边界写进发布说明，比在演示里跑通一次更重要。</p>
+
+    <p>截至本报告，B1–B6 已完成，B7 的文档交付是本稿；真机 QA、打包和 CI 收口仍未完成。报告的建议是：<b>先在 X11 1080p 上发布，1440p 条件发布，等真机数据补齐后再扩大承诺范围。</b></p>
+  </section>
+
+  <!-- ======================= APPENDIX ======================= -->
+  <section id="appendix">
+    <div class="sec-head">
+      <div class="sec-no">Appendix</div>
+      <h2>附录：提交、复现与术语</h2>
+    </div>
+
+    <h3 id="app-commits">A. 关键提交</h3>
+
+    <p>所有提交都在本地分支 <code>feature/phone-control-pc</code>，基于 <code>master</code> 的 <code>60c9b48c</code>；报告编写时分支尚未推送。B2/B3/B4 以 <code>--no-ff</code> 合入集成分支，原棒次提交保留。</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:10%">阶段</th><th style="width:16%">提交</th><th>内容</th></tr></thead>
+        <tbody>
+          <tr><td>起点</td><td><code>60c9b48c</code></td><td><code>master</code> 基线</td></tr>
+          <tr><td>B1</td><td><code>1b0ae852</code></td><td>规范冻结：协议/状态机/接口/测试矩阵；评审通过</td></tr>
+          <tr><td>B2</td><td><code>9ca4233e</code></td><td>PC 服务端：<code>RemoteControlServer</code> / <code>FreeRdpShadowServer</code> / 205–208</td></tr>
+          <tr><td>B2</td><td><code>d122b6af</code></td><td>凭据 TTL 强制校验</td></tr>
+          <tr><td>B3</td><td><code>56be7737</code></td><td>Android 客户端与 FreeRDP 3.22 构建</td></tr>
+          <tr><td>B4</td><td><code>a94d25fb</code></td><td>Android 会话隧道与 rdp 转发</td></tr>
+          <tr><td>合并</td><td><code>3665fa41</code></td><td>B2/B3/B4 合入集成分支</td></tr>
+          <tr><td>B5</td><td><code>260a0f27</code></td><td>切换联调：201 <code>ASK_QUIET</code>、切回投屏、20 次循环</td></tr>
+          <tr><td>B6</td><td><code>e0ca76ad</code></td><td>硬化：主动停 shadow、端口重试、会话绑定、脱敏、UI/打包</td></tr>
+          <tr><td>B6</td><td><code>9a3b8c9d</code></td><td>B6 交接</td></tr>
+          <tr><td>B7</td><td><code>435d632f</code></td><td>B7 认领（文档/QA 棒）</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 id="app-repro">B. 复现命令</h3>
+
+    <p>以下命令来自 B5/B6 交接记录，路径是本机开发环境的实际路径（<code>~/tmp/dde-cooperation</code>），不是产品安装路径。复跑前请确认 FreeRDP sysroot、Android SDK 和模拟器与记录一致。</p>
+
+    <h4>PC 构建与测试</h4>
+    <pre><code>cmake -S . -B ~/tmp/dde-cooperation/b5-build -DDOTEST=ON \
+  -DCMAKE_BUILD_TYPE=Debug \
+  -DCMAKE_PREFIX_PATH=$HOME/tmp/dde-cooperation/rq1/sysroot/usr
+
+cmake --build ~/tmp/dde-cooperation/b5-build \
+  --target manager_tests coop_tests -j16
+
+QT_QPA_PLATFORM=offscreen ./tests/manager/manager_tests
+QT_QPA_PLATFORM=offscreen ./tests/coop/coop_tests
+
+ctest --test-dir ~/tmp/dde-cooperation/b5-build \
+  -R 'manager_tests|coop_tests' --output-on-failure</code></pre>
+
+    <h4>真实 shadow 套件（Xvfb）</h4>
+    <pre><code>DISPLAY=:98 QT_QPA_PLATFORM=xcb COO_TEST_FREERDP=1 \
+COO_TEST_FREERDP_CLIENT=$HOME/tmp/dde-cooperation/rq1/sysroot/usr/bin/xfreerdp3 \
+./tests/coop/coop_tests \
+  --gtest_filter='FreeRdpShadowServerTest.*:PhoneControlManagerTest.AcceptPathPublishesComplete206'
+
+# 2560x1440（Xvfb :93）
+DISPLAY=:93 QT_QPA_PLATFORM=xcb COO_TEST_FREERDP=1 \
+./tests/coop/coop_tests \
+  --gtest_filter='FreeRdpShadowServerTest.StartAcceptsQhdConfiguration'</code></pre>
+
+    <h4>Android 构建与 JVM 测试</h4>
+    <pre><code>ANDROID_HOME=$HOME/android-sdk \
+  bash android/gradlew -p android :app:testDebugUnitTest -x lint
+
+ANDROID_HOME=$HOME/android-sdk \
+  bash android/gradlew -p android :app:assembleDebug -x lint
+
+# FreeRDP 3.22 Android 原生库（arm64-v8a + armeabi-v7a）
+ANDROID_HOME=$HOME/android-sdk \
+  bash android/scripts/build-freerdp-android.sh \
+  --clean --verify-reproducible --vendor</code></pre>
+
+    <h4>模拟器 E2E（20 次切换）</h4>
+    <pre><code># PC：Xvfb :98 + B2 shadow/tunnel harness
+DISPLAY=:98 QT_QPA_PLATFORM=xcb ./launcher 1920 1080 30
+
+# 手机：debug driver，1.5 s 节拍
+adb -s emulator-5556 shell am start -n \
+  com.deepin.assistant.debug/com.deepin.assistant.debug.ControlE2EActivity \
+  --es pc_ip 10.0.2.2 --ei pc_port 51598 \
+  --es pin 515616 --es self_ip 127.0.0.1 \
+  --ei cycles 20 --ei delay_ms 1500</code></pre>
+
+    <h3 id="app-glossary">C. 术语表</h3>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:20%">术语</th><th>含义</th></tr></thead>
+        <tbody>
+          <tr><td><b>RDP</b></td><td>Remote Desktop Protocol；本项目用 FreeRDP 3.22 实现服务端（shadow）与 Android 客户端（aFreeRDP）</td></tr>
+          <tr><td><b>Shadow</b></td><td>FreeRDP 的服务端组件 <code>freerdp-shadow</code>，把本机桌面作为 RDP 会话共享；本项目只监听回环</td></tr>
+          <tr><td><b>aFreeRDP</b></td><td>FreeRDP 的 Android 客户端库（<code>freeRDPCore</code>），提供 <code>SessionActivity/SessionView</code> 与 JNI</td></tr>
+          <tr><td><b>XTest</b></td><td>X11 扩展，用于注入指针/键盘事件；shadow 的 X11 后端通过它实现远程输入</td></tr>
+          <tr><td><b>XDamage / XShm</b></td><td>X11 的 damage 通知与共享内存扩展；3.22 后端关闭，导致 shadow 16 fps 全屏 <code>XGetImage</code> 轮询</td></tr>
+          <tr><td><b>MediaProjection</b></td><td>Android 录屏 API；本项目只暂停/恢复 VirtualDisplay，不销毁 token，避免重复授权</td></tr>
+          <tr><td><b>VNC</b></td><td>现有投屏协议；手机 droidvnc-ng 作为服务端，PC libvncclient 作为客户端</td></tr>
+          <tr><td><b>FBE</b></td><td>会话消息的信封/编码层；隧道额外开销 0.169%，含 28 B FBE 信封为 0.955%</td></tr>
+          <tr><td><b>205–208</b></td><td>控制信令：<code>APPLY_CONTROL/RESULT/STOP/CANCELED</code>；201–203 保持投屏语义不变</td></tr>
+          <tr><td><b>ASK_QUIET</b></td><td>201 的 <code>flag=12</code>，表示同一会话、同一设备、已授权时免确认</td></tr>
+          <tr><td><b>PF / SEC / E / M / P / T / A / C</b></td><td>测试矩阵编号：性能/安全/E2E/状态机/协议/隧道/Android/兼容</td></tr>
+          <tr><td><b>G1–G4</b></td><td>门禁：进程内嵌 vs helper、隧道 vs 直连、性能、GO/NO-GO</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 id="app-sources">D. 资料索引</h3>
+
+    <ul>
+      <li><a href="../../../phone-control-pc.md">设计文档：手机控制 PC（FreeRDP）技术调研与实施计划</a></li>
+      <li><a href="../b5-switch-timing.md">B5 切换联调：实现与时序</a></li>
+      <li><a href="../b6-hardening-report.md">B6 硬化报告</a></li>
+      <li><a href="../state.yaml">接力状态 <code>state.yaml</code></a> / <a href="../log.md">接力日志 <code>log.md</code></a></li>
+      <li><a href="../spec/README.md">B1 规范索引</a>：<a href="../spec/protocol.md">协议</a>、<a href="../spec/state-machine.md">状态机</a>、<a href="../spec/interface.md">接口</a>、<a href="../spec/test-matrix.md">测试矩阵</a></li>
+      <li><a href="../../../../development/setup.md">开发环境搭建</a>（仓库通用文档）</li>
+    </ul>
+
+    <div class="callout neutral">
+      <p><b>报告边界：</b>本报告是 B1–B6 的技术总结与 B7 文档交付，不是发布公告，也不替代真机 QA、打包验收和安全评审。所有「通过」均指在 §4.1 所述环境下、按 §4.2 所述套件得到的记录值；未测项已在 §4.8 单列。</p>
+    </div>
+  </section>
+
+  </main>
+</div>
+
+<a class="top-link" id="topLink" href="#abstract" aria-label="返回顶部">↑</a>
+
+<footer class="footer">
+  <div class="footer-inner">
+    <div><b>手机控制 PC · 技术调研报告</b><br>dde-cooperation · feature/phone-control-pc · 2026-11-28</div>
+    <div>文档版本 v1.0 · 数据截至 B6 交接（<code style="background:none;border:none;color:#d9e6ee">9a3b8c9d</code>）<br>未验证项见 §4.8；报告不替代真机 QA 与打包验收。</div>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var progress = document.getElementById('progress');
+  var topLink = document.getElementById('topLink');
+  function onScroll(){
+    var h = document.documentElement;
+    var max = h.scrollHeight - h.clientHeight;
+    var p = max > 0 ? (h.scrollTop || document.body.scrollTop) / max : 0;
+    progress.style.width = (p * 100).toFixed(2) + '%';
+    if (p > 0.04) { topLink.classList.add('show'); } else { topLink.classList.remove('show'); }
+  }
+  document.addEventListener('scroll', onScroll, {passive:true});
+  onScroll();
+
+  var links = Array.prototype.slice.call(document.querySelectorAll('.toc a'));
+  var map = {};
+  links.forEach(function(a){
+    var id = a.getAttribute('href').slice(1);
+    var el = document.getElementById(id);
+    if (el) { map[id] = a; }
+  });
+  var sections = Array.prototype.slice.call(document.querySelectorAll('section[id], h3[id]'));
+  if ('IntersectionObserver' in window) {
+    var obs = new IntersectionObserver(function(entries){
+      entries.forEach(function(entry){
+        if (entry.isIntersecting) {
+          links.forEach(function(a){ a.classList.remove('active'); });
+          var a = map[entry.target.id];
+          if (a) { a.classList.add('active'); }
+        }
+      });
+    }, {rootMargin:'-15% 0px -70% 0px', threshold:0});
+    sections.forEach(function(s){ obs.observe(s); });
+  }
+})();
+</script>
+</body>
+</html>
