@@ -211,4 +211,4 @@ Idle ──投屏──▶ Cast ──切换──▶ Switching ──RDP 连上
 - 接力协议：[relay/phone-control-pc/README.md](relay/phone-control-pc/README.md)
 - 当前状态：[relay/phone-control-pc/state.yaml](relay/phone-control-pc/state.yaml)
 - 交接日志：[relay/phone-control-pc/log.md](relay/phone-control-pc/log.md)
-- B7 技术调研报告：[relay/phone-control-pc/report/手机控制PC-技术调研报告.html](relay/phone-control-pc/report/手机控制PC-技术调研报告.html)
+- B7 技术调研报告：[完整版 HTML](relay/phone-control-pc/report/手机控制PC-技术调研报告.html) · [精简版 Markdown](relay/phone-control-pc/report/手机控制PC-技术调研报告.md)

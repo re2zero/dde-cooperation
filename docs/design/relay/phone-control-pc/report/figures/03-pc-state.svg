@@ -1,0 +1,94 @@
+<svg viewBox="0 0 980 570" role="img" aria-labelledby="fig4-title fig4-desc" xmlns="http://www.w3.org/2000/svg" width="980" height="570">
+  <rect x="0" y="0" width="980" height="570" fill="#ffffff"/>
+        <title id="fig4-title">PC 侧控制状态机</title>
+        <desc id="fig4-desc">PC 从 Idle/Casting 经 205 进入 Pending 或 Starting，确认后启动 shadow，RDP 客户端连上进入 Controlling；异常断开进入 ReconnectWait，10 秒重连续上或超时停止；207/208 进入 Stopping，清理后回到 Idle 或 Casting。</desc>
+        <defs>
+          <marker id="ar4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#0b7468"/>
+          </marker>
+          <marker id="ar4a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#a85a08"/>
+          </marker>
+          <marker id="ar4r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#a92c2c"/>
+          </marker>
+          <marker id="ar4n" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#1d3b5c"/>
+          </marker>
+        </defs>
+
+        <text x="20" y="26" font-family="Noto Sans CJK SC, sans-serif" font-size="13" font-weight="700" fill="#16232e">PC 状态机：Idle / Casting → Pending → Starting → Controlling → ReconnectWait → Stopping</text>
+
+        <!-- states -->
+        <rect x="40" y="240" width="160" height="76" rx="10" fill="#e6f4ea" stroke="#1c7a42" stroke-width="1.5"/>
+        <text x="120" y="270" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="12" font-weight="700" fill="#1c7a42">Idle / Casting</text>
+        <text x="120" y="290" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#5d6d7c">投屏窗口 = 有/无</text>
+        <text x="120" y="304" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#5d6d7c">shadow = 无</text>
+
+        <rect x="285" y="95" width="150" height="64" rx="10" fill="#fbf0e0" stroke="#a85a08" stroke-width="1.5"/>
+        <text x="360" y="123" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="12" font-weight="700" fill="#a85a08">Pending</text>
+        <text x="360" y="143" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#5d6d7c">等待 PC 用户确认</text>
+
+        <rect x="510" y="95" width="150" height="64" rx="10" fill="#fbf0e0" stroke="#a85a08" stroke-width="1.5"/>
+        <text x="585" y="123" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="12" font-weight="700" fill="#a85a08">Starting</text>
+        <text x="585" y="143" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#5d6d7c">shadow 启动 / 等客户端</text>
+
+        <rect x="735" y="95" width="175" height="64" rx="10" fill="#e0f2ef" stroke="#0b7468" stroke-width="1.5"/>
+        <text x="822" y="123" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="12" font-weight="700" fill="#0b7468">Controlling</text>
+        <text x="822" y="143" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#5d6d7c">RDP 已连；投屏窗口关闭</text>
+
+        <rect x="735" y="235" width="175" height="64" rx="10" fill="#e8eef5" stroke="#1d3b5c" stroke-width="1.5"/>
+        <text x="822" y="263" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="12" font-weight="700" fill="#1d3b5c">ReconnectWait</text>
+        <text x="822" y="283" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#5d6d7c">10 s 重连窗口</text>
+
+        <rect x="500" y="385" width="150" height="64" rx="10" fill="#fae9e9" stroke="#a92c2c" stroke-width="1.5"/>
+        <text x="575" y="413" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="12" font-weight="700" fill="#a92c2c">Stopping</text>
+        <text x="575" y="433" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#5d6d7c">≤1 s 本地清理</text>
+
+        <!-- transitions -->
+        <path d="M200,252 C235,215 250,165 285,130" fill="none" stroke="#0b7468" stroke-width="1.5" marker-end="url(#ar4)"/>
+        <text x="212" y="170" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#0b7468">205 需确认</text>
+
+        <path d="M200,232 C245,45 465,35 510,112" fill="none" stroke="#0b7468" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#ar4)"/>
+        <text x="350" y="42" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#0b7468">205 ASK_QUIET（本会话已授权）</text>
+
+        <line x1="435" y1="127" x2="506" y2="127" stroke="#0b7468" stroke-width="1.5" marker-end="url(#ar4)"/>
+        <text x="470" y="117" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#0b7468">确认</text>
+
+        <path d="M330,159 C305,195 255,222 203,242" fill="none" stroke="#a85a08" stroke-width="1.4" marker-end="url(#ar4a)"/>
+        <text x="285" y="224" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#a85a08">拒绝 / 60 s（206）</text>
+
+        <line x1="660" y1="127" x2="731" y2="127" stroke="#0b7468" stroke-width="1.5" marker-end="url(#ar4)"/>
+        <text x="696" y="117" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#0b7468">RDP 连上</text>
+
+        <line x1="822" y1="159" x2="822" y2="231" stroke="#1d3b5c" stroke-width="1.4" marker-end="url(#ar4n)"/>
+        <text x="832" y="200" font-family="Noto Sans CJK SC, sans-serif" font-size="10" fill="#1d3b5c">断开</text>
+
+        <path d="M900,235 C940,210 940,180 900,159" fill="none" stroke="#1d3b5c" stroke-width="1.4" marker-end="url(#ar4n)"/>
+        <text x="932" y="202" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#1d3b5c">10 s 内重连</text>
+
+        <path d="M735,267 C690,300 650,350 612,383" fill="none" stroke="#a92c2c" stroke-width="1.4" marker-end="url(#ar4r)"/>
+        <text x="688" y="330" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#a92c2c">10 s 超时（208）</text>
+
+        <path d="M910,127 C960,127 963,400 653,415" fill="none" stroke="#a92c2c" stroke-width="1.4" marker-end="url(#ar4r)"/>
+        <text x="936" y="360" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#a92c2c">207 / 208</text>
+
+        <path d="M360,159 C360,300 450,370 498,404" fill="none" stroke="#a92c2c" stroke-width="1.3" marker-end="url(#ar4r)"/>
+        <text x="398" y="300" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#a92c2c">208（apply）</text>
+
+        <path d="M560,159 C540,250 525,340 548,383" fill="none" stroke="#a92c2c" stroke-width="1.3" marker-end="url(#ar4r)"/>
+        <text x="548" y="286" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#a92c2c">启动失败 / 5 s 超时（208）</text>
+
+        <path d="M500,417 C400,470 250,400 203,316" fill="none" stroke="#1c7a42" stroke-width="1.4" marker-end="url(#ar4)"/>
+        <text x="340" y="458" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="9.6" fill="#1c7a42">本地清理 ≤1 s → 回退</text>
+
+        <rect x="40" y="350" width="238" height="64" rx="8" fill="#ffffff" stroke="#d5dde5" stroke-dasharray="4 4"/>
+        <text x="54" y="372" font-family="Noto Sans CJK SC, sans-serif" font-size="9.8" fill="#5d6d7c">任意控制态：会话 / 对端断开</text>
+        <text x="54" y="389" font-family="Noto Sans CJK SC, sans-serif" font-size="9.8" fill="#5d6d7c">→ 立即停 shadow / 隧道 → Idle</text>
+        <text x="54" y="405" font-family="Noto Sans CJK SC, sans-serif" font-size="9.2" fill="#8493a0">B6 主动停止，消除约 39 s 旧客户端滞留</text>
+
+        <rect x="690" y="470" width="260" height="54" rx="8" fill="#f2fbf9" stroke="#c5e5df"/>
+        <text x="704" y="491" font-family="Noto Sans CJK SC, sans-serif" font-size="9.8" font-weight="700" fill="#0b7468">201 暂存规则</text>
+        <text x="704" y="508" font-family="Noto Sans CJK SC, sans-serif" font-size="9.2" fill="#5d6d7c">Controlling / ReconnectWait：暂存 ≤5 s，</text>
+        <text x="704" y="521" font-family="Noto Sans CJK SC, sans-serif" font-size="9.2" fill="#5d6d7c">207/208 停止后放行；Pending/Starting 回 208 CANCELED</text>
+      </svg>
