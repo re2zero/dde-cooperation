@@ -308,4 +308,5 @@
     <string name="control_cast_resume_failed">Screen casting did not resume; tap cast to retry</string>
     <string name="rdp_keyboard">Keyboard</string>
     <string name="rdp_switch_back">Back to cast</string>
+    <string name="rdp_back">Back</string>
 </resources>

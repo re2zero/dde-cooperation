@@ -22,6 +22,18 @@
             android:focusableInTouchMode="true" />
     </com.freerdp.freerdpcore.presentation.ScrollView2D>
 
+    <!-- Magnified caret area shown instead of the IME's extract box. It fills
+         everything above the keyboard so the zoom is the keyboard's backdrop
+         with no desktop strip in between; drawn below the toolbar so the
+         buttons stay reachable. -->
+    <com.deepin.assistant.widget.CaretMagnifierView
+        android:id="@+id/rdp_caret_magnifier"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_gravity="top"
+        android:background="@android:color/black"
+        android:visibility="gone" />
+
     <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
@@ -43,5 +55,17 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
             android:text="@string/rdp_switch_back" />
+
+        <!-- Replaces the two buttons while the keyboard (and the magnifier)
+             is open; it closes the magnifier and returns to the desktop. -->
+        <ImageButton
+            android:id="@+id/btn_rdp_back"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@drawable/background_rdp_back"
+            android:contentDescription="@string/rdp_back"
+            android:padding="12dp"
+            android:src="@drawable/back_ic"
+            android:visibility="gone" />
     </LinearLayout>
 </FrameLayout>

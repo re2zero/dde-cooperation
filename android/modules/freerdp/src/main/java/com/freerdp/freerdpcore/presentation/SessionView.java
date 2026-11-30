@@ -18,7 +18,9 @@ import android.graphics.Matrix;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.BitmapDrawable;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.Selection;
 import android.util.AttributeSet;
 import android.util.Log;
 import android.view.KeyEvent;
@@ -27,6 +29,8 @@ import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.ExtractedText;
+import android.view.inputmethod.ExtractedTextRequest;
 import android.view.inputmethod.InputConnection;
 
 import androidx.annotation.NonNull;
@@ -450,18 +454,64 @@ public class SessionView extends View
 		}
 	}
 
+	@Override public boolean onCheckIsTextEditor()
+	{
+		// InputMethodManager only serves the real input connection to views that
+		// report themselves as text editors; otherwise the IME is bound to the
+		// framework fallback connection, which leaves the composing/extract UI
+		// empty and drops typed characters while the action key still sends
+		// VK_RETURN.
+		return true;
+	}
+
 	@Override public InputConnection onCreateInputConnection(EditorInfo outAttrs)
 	{
 		super.onCreateInputConnection(outAttrs);
 		outAttrs.inputType = InputType.TYPE_CLASS_TEXT;
-		return new BaseInputConnection(this, false) {
+		// The session activity renders a magnified caret region of its own;
+		// keeping the IME out of fullscreen extract mode leaves that screen
+		// space to the app and removes the empty extract box and its action
+		// button.
+		outAttrs.imeOptions |= EditorInfo.IME_FLAG_NO_EXTRACT_UI;
+		// A full editor keeps a text mirror in the connection: the soft keyboard
+		// renders composing text (pinyin candidates, extract UI) from it, and
+		// the mirror stays in sync because commitText/deleteSurroundingText
+		// forward to the super implementation below.
+		return new BaseInputConnection(this, true) {
+			/**
+			 * The soft keyboard switches to extract mode (the full-screen
+			 * input box) in landscape. The default BaseInputConnection
+			 * implementation returns null, which leaves that box without a
+			 * text model: typed keys are dropped and only the action key
+			 * reaches the session. Feed it the same mirror the other methods
+			 * keep in sync so composing and commits behave like a real
+			 * editor.
+			 */
+			@Override public ExtractedText getExtractedText(
+			        ExtractedTextRequest request, int flags)
+			{
+				final Editable content = getEditable();
+				if (content == null)
+					return null;
+				ExtractedText text = new ExtractedText();
+				text.text = content.subSequence(0, content.length());
+				text.selectionStart = Selection.getSelectionStart(content);
+				text.selectionEnd = Selection.getSelectionEnd(content);
+				text.startOffset = 0;
+				text.partialStartOffset = -1;
+				text.partialEndOffset = -1;
+				text.flags = 0;
+				return text;
+			}
+
 			@Override public boolean commitText(CharSequence text, int newCursorPosition)
 			{
 				if (keyProcessingListener == null)
 					return false;
-				for (int i = 0; i < text.length(); i++)
+				for (int i = 0; i < text.length(); )
 				{
 					int codePoint = Character.codePointAt(text, i);
+					i += Character.charCount(codePoint);
 					if (codePoint == '\n')
 					{
 						// VK_RETURN = 0x0D
@@ -471,6 +521,8 @@ public class SessionView extends View
 					else
 						keyProcessingListener.processUnicodeKey(codePoint);
 				}
+				// Keep the IME-side mirror identical to what the PC received.
+				super.commitText(text, newCursorPosition);
 				return true;
 			}
 
@@ -484,6 +536,7 @@ public class SessionView extends View
 					keyProcessingListener.processVirtualKey(0x08, true);
 					keyProcessingListener.processVirtualKey(0x08, false);
 				}
+				super.deleteSurroundingText(beforeLength, afterLength);
 				return true;
 			}
 		};

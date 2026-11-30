@@ -193,6 +193,16 @@ if(TARGET freerdp-shadow AND TARGET freerdp-shadow-subsystem)
         freerdp-shadow
         freerdp-shadow-subsystem
     )
+    # The X11 shadow backend leaves unicode keyboard events unimplemented, so
+    # IME text from the phone is injected through XTest on the server side.
+    if (CMAKE_SYSTEM MATCHES "Linux")
+        find_package(X11 REQUIRED)
+        if(NOT X11_XTest_LIB)
+            message(FATAL_ERROR "Phone control: XTest library not found")
+        endif()
+        target_include_directories(${PROJECT_NAME} PRIVATE ${X11_INCLUDE_DIR})
+        target_link_libraries(${PROJECT_NAME} PRIVATE ${X11_LIBRARIES} ${X11_XTest_LIB})
+    endif()
     if(TARGET freerdp)
         target_link_libraries(${PROJECT_NAME} PRIVATE freerdp)
     endif()

@@ -30,6 +30,12 @@
 #    include <openssl/evp.h>
 #    include <openssl/pem.h>
 #    include <openssl/x509.h>
+
+#    ifdef __linux__
+#        include <X11/Xlib.h>
+#        include <X11/extensions/XTest.h>
+#        include <X11/keysym.h>
+#    endif
 #endif
 
 namespace cooperation_core {
@@ -53,6 +59,96 @@ bool readUIntSetting(rdpShadowServer *server, FreeRDP_Settings_Keys_UInt32 key, 
 {
     return freerdp_settings_set_uint32(server->settings, key, value) != FALSE;
 }
+
+#    ifdef __linux__
+/**
+ * FreeRDP 3.22's X11 shadow subsystem ships a stub for RDP unicode keyboard
+ * events ("not implemented"), so text committed by the phone IME (CJK,
+ * accented characters) would never reach X11 applications. Type the code
+ * point through XTest with a spare keycode whose keysym is set per character,
+ * the same technique xdotool uses.
+ *
+ * The shadow calls this from its client input thread; the Xlib connection is
+ * shared, so calls are serialized.
+ */
+bool injectUnicodeKey(UINT16 flags, UINT16 code)
+{
+    static std::once_flag initOnce;
+    static std::mutex mutex;
+    static Display *display = nullptr;
+    static int spareKeycode = 0;
+
+    // Surrogate halves and control characters have no keysym of their own.
+    if (code == 0 || (code >= 0xD800 && code <= 0xDFFF))
+        return false;
+
+    std::call_once(initOnce, []() {
+        XInitThreads();
+        display = XOpenDisplay(nullptr);
+        if (!display)
+            return;
+
+        int minKeycode = 0;
+        int maxKeycode = 0;
+        XDisplayKeycodes(display, &minKeycode, &maxKeycode);
+        int perKeycode = 0;
+        KeySym *mapping = XGetKeyboardMapping(display, static_cast<KeyCode>(minKeycode),
+                                              maxKeycode - minKeycode + 1, &perKeycode);
+        if (!mapping)
+            return;
+
+        // Highest keycode without a keysym: the server needs one free slot
+        // for characters that are not on the current layout.
+        for (int keycode = maxKeycode; keycode >= minKeycode && !spareKeycode; --keycode) {
+            bool unused = true;
+            for (int i = 0; i < perKeycode; ++i) {
+                if (mapping[(keycode - minKeycode) * perKeycode + i] != NoSymbol) {
+                    unused = false;
+                    break;
+                }
+            }
+            if (unused)
+                spareKeycode = keycode;
+        }
+        XFree(mapping);
+        if (!spareKeycode) {
+            WLOG << "phone control: no spare X11 keycode for unicode input";
+            XCloseDisplay(display);
+            display = nullptr;
+        }
+    });
+
+    std::lock_guard<std::mutex> lock(mutex);
+    if (!display)
+        return false;
+
+    if (flags & KBD_FLAGS_RELEASE) {
+        XTestGrabControl(display, True);
+        XTestFakeKeyEvent(display, spareKeycode, False, CurrentTime);
+        XTestGrabControl(display, False);
+        XSync(display, False);
+        // The key-up is matched by keycode; the character mapping is only
+        // needed while the press is being translated.
+        KeySym none = NoSymbol;
+        XChangeKeyboardMapping(display, spareKeycode, 1, &none, 1);
+        XSync(display, False);
+        return true;
+    }
+
+    // X11 encodes Unicode code points as 0x01000000 | code point; Latin-1
+    // characters keep the code point itself.
+    KeySym keysym = ((code >= 0x20 && code <= 0x7E) || (code >= 0xA0 && code <= 0xFF))
+            ? static_cast<KeySym>(code)
+            : static_cast<KeySym>(0x01000000 | code);
+    XChangeKeyboardMapping(display, spareKeycode, 1, &keysym, 1);
+    XSync(display, False);
+    XTestGrabControl(display, True);
+    XTestFakeKeyEvent(display, spareKeycode, True, CurrentTime);
+    XTestGrabControl(display, False);
+    XFlush(display);
+    return true;
+}
+#    endif
 #endif
 
 }   // namespace
@@ -155,6 +251,19 @@ struct FreeRdpShadowServer::Impl {
         if (self && self->prevClientDisconnect)
             self->prevClientDisconnect(subsystem, client);
     }
+
+#    ifdef __linux__
+    static BOOL onUnicodeKeyboardEvent(rdpShadowSubsystem *subsystem, rdpShadowClient *client,
+                                       UINT16 flags, UINT16 code)
+    {
+        (void)subsystem;
+        (void)client;
+        // Best effort: a character the X server rejects must not fail the
+        // session.
+        injectUnicodeKey(flags, code);
+        return TRUE;
+    }
+#    endif
 #endif
 };
 
@@ -420,6 +529,11 @@ bool FreeRdpShadowServer::startOnPort(quint16 port, bool *retryable)
         server->subsystem->Authenticate = &Impl::authenticate;
         server->subsystem->ClientConnect = &Impl::onClientConnect;
         server->subsystem->ClientDisconnect = &Impl::onClientDisconnect;
+#    ifdef __linux__
+        // The X11 shadow backend leaves unicode keyboard events unimplemented;
+        // IME text from the phone is injected through XTest instead.
+        server->subsystem->UnicodeKeyboardEvent = &Impl::onUnicodeKeyboardEvent;
+#    endif
     }
 
     if (shadow_server_start(server) < 0) {

@@ -19,8 +19,10 @@ import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
+import android.widget.ImageButton
 import androidx.appcompat.app.AppCompatActivity
 import com.deepin.assistant.R
+import com.deepin.assistant.widget.CaretMagnifierView
 import com.deepin.assistant.control.CertificatePinning
 import com.deepin.assistant.control.ControlError
 import com.deepin.assistant.control.ControlSessionCoordinator
@@ -58,6 +60,34 @@ class RdpActivity : AppCompatActivity(), LibFreeRDP.UIEventListener, LibFreeRDP.
 
         private const val MAX_RECONNECT_ATTEMPTS = 3
         private const val RECONNECT_DELAY_MS = 500L
+
+        // Windows virtual-key codes of the US layout, matching KeyboardMapper.
+        private const val VK_TAB = 0x09
+        private const val VK_RETURN = 0x0D
+        private const val VK_SPACE = 0x20
+        private const val VK_0 = 0x30
+        private const val VK_1 = 0x31
+        private const val VK_2 = 0x32
+        private const val VK_3 = 0x33
+        private const val VK_4 = 0x34
+        private const val VK_5 = 0x35
+        private const val VK_6 = 0x36
+        private const val VK_7 = 0x37
+        private const val VK_8 = 0x38
+        private const val VK_9 = 0x39
+        private const val VK_A = 0x41
+        private const val VK_LSHIFT = 0xA0
+        private const val VK_OEM_1 = 0xBA
+        private const val VK_OEM_PLUS = 0xBB
+        private const val VK_OEM_COMMA = 0xBC
+        private const val VK_OEM_MINUS = 0xBD
+        private const val VK_OEM_PERIOD = 0xBE
+        private const val VK_OEM_2 = 0xBF
+        private const val VK_OEM_3 = 0xC0
+        private const val VK_OEM_4 = 0xDB
+        private const val VK_OEM_5 = 0xDC
+        private const val VK_OEM_6 = 0xDD
+        private const val VK_OEM_7 = 0xDE
     }
 
     private lateinit var controlId: String
@@ -75,6 +105,15 @@ class RdpActivity : AppCompatActivity(), LibFreeRDP.UIEventListener, LibFreeRDP.
     private lateinit var sessionView: SessionView
     private lateinit var scrollView: ScrollView2D
     private lateinit var keyboardMapper: KeyboardMapper
+    private lateinit var caretMagnifier: CaretMagnifierView
+    private lateinit var keyboardButton: Button
+    private lateinit var switchBackButton: Button
+    private lateinit var backButton: ImageButton
+    // Last tap on the remote screen: the closest thing to a caret position the
+    // RDP protocol exposes. The magnifier keeps zooming around it.
+    private var caretX = 0
+    private var caretY = 0
+    private var caretAnchorSet = false
 
     private val uiHandler = Handler(Looper.getMainLooper())
     private var closing = false
@@ -108,16 +147,36 @@ class RdpActivity : AppCompatActivity(), LibFreeRDP.UIEventListener, LibFreeRDP.
         sessionView.setSessionViewListener(this)
         sessionView.requestFocus()
 
+        caretMagnifier = findViewById(R.id.rdp_caret_magnifier)
+        caretMagnifier.onAnchorTapListener = object : CaretMagnifierView.OnAnchorTapListener {
+            override fun onAnchorTapped(x: Int, y: Int) {
+                // The zoomed text acts as a precision touchpad: move the
+                // remote caret to the tapped spot.
+                setCaretAnchor(x, y)
+                val instance = session?.instance ?: return
+                LibFreeRDP.sendCursorEvent(
+                    instance, x, y, Mouse.getLeftButtonEvent(this@RdpActivity, true)
+                )
+                LibFreeRDP.sendCursorEvent(
+                    instance, x, y, Mouse.getLeftButtonEvent(this@RdpActivity, false)
+                )
+            }
+        }
+
         keyboardMapper = KeyboardMapper()
         keyboardMapper.init(this)
         keyboardMapper.reset(this)
         sessionView.setKeyProcessingListener(this)
         LibFreeRDP.setEventListener(this)
 
-        findViewById<Button>(R.id.btn_rdp_keyboard).setOnClickListener { toggleKeyboard() }
-        findViewById<Button>(R.id.btn_rdp_switch_back).setOnClickListener {
+        keyboardButton = findViewById(R.id.btn_rdp_keyboard)
+        switchBackButton = findViewById(R.id.btn_rdp_switch_back)
+        backButton = findViewById(R.id.btn_rdp_back)
+        keyboardButton.setOnClickListener { toggleKeyboard() }
+        switchBackButton.setOnClickListener {
             ControlSessionCoordinator.switchBackToCast()
         }
+        backButton.setOnClickListener { toggleKeyboard() }
 
         ControlSessionCoordinator.attachRdpActivity(this)
         hideSystemUi()
@@ -235,6 +294,11 @@ class RdpActivity : AppCompatActivity(), LibFreeRDP.UIEventListener, LibFreeRDP.
         if (keyboardVisible) {
             imm.hideSoftInputFromWindow(sessionView.windowToken, 0)
             keyboardVisible = false
+            caretMagnifier.visibility = View.GONE
+            // Leave the magnifier: the desktop buttons come back.
+            backButton.visibility = View.GONE
+            keyboardButton.visibility = View.VISIBLE
+            switchBackButton.visibility = View.VISIBLE
         } else {
             // The toggle button may have taken focus; the IME only shows for
             // the focused view, so give it back to the session surface.
@@ -243,7 +307,27 @@ class RdpActivity : AppCompatActivity(), LibFreeRDP.UIEventListener, LibFreeRDP.
                 imm.showSoftInput(sessionView, InputMethodManager.SHOW_FORCED)
             }
             keyboardVisible = true
+            if (!caretAnchorSet) {
+                val surface = bitmap
+                setCaretAnchor(surface?.width?.div(2) ?: 0, surface?.height?.div(2) ?: 0)
+            }
+            caretMagnifier.setFrame(bitmap)
+            setCaretAnchor(caretX, caretY)
+            caretMagnifier.visibility = View.VISIBLE
+            // While the magnifier owns the screen, the desktop actions are
+            // meaningless; a single back icon returns from it.
+            keyboardButton.visibility = View.GONE
+            switchBackButton.visibility = View.GONE
+            backButton.visibility = View.VISIBLE
         }
+    }
+
+    /** Moves the magnifier anchor; the caret follows the last tap. */
+    private fun setCaretAnchor(x: Int, y: Int) {
+        caretX = x
+        caretY = y
+        caretAnchorSet = true
+        caretMagnifier.setAnchor(x, y)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -297,6 +381,10 @@ class RdpActivity : AppCompatActivity(), LibFreeRDP.UIEventListener, LibFreeRDP.
 
     override fun onSessionViewLeftTouch(x: Int, y: Int, down: Boolean) {
         Log.d(TAG, "left touch $x,$y down=$down")
+        // The tap that places the caret is the best anchor the protocol gives
+        // us; the magnifier zooms around it while the keyboard is open.
+        if (down)
+            setCaretAnchor(x, y)
         val instance = session?.instance ?: return
         LibFreeRDP.sendCursorEvent(instance, x, y, Mouse.getLeftButtonEvent(this, down))
     }
@@ -330,8 +418,67 @@ class RdpActivity : AppCompatActivity(), LibFreeRDP.UIEventListener, LibFreeRDP.
 
     override fun processUnicodeKey(unicodeKey: Int) {
         val instance = session?.instance ?: return
-        LibFreeRDP.sendUnicodeKeyEvent(instance, unicodeKey, true)
-        LibFreeRDP.sendUnicodeKeyEvent(instance, unicodeKey, false)
+        // FreeRDP 3.22's X11 shadow subsystem does not implement RDP unicode
+        // keyboard events (x11_shadow_input_unicode_keyboard_event is a
+        // "not implemented" stub), so text committed by the soft keyboard
+        // must take the virtual-key path a hardware keyboard uses. The table
+        // below is the US layout; characters without a key (CJK text) still
+        // go out as unicode events for servers that implement them.
+        val key = usLayoutKey(unicodeKey)
+        if (key == null) {
+            LibFreeRDP.sendUnicodeKeyEvent(instance, unicodeKey, true)
+            LibFreeRDP.sendUnicodeKeyEvent(instance, unicodeKey, false)
+            return
+        }
+        if (key.second)
+            LibFreeRDP.sendKeyEvent(instance, VK_LSHIFT, true)
+        LibFreeRDP.sendKeyEvent(instance, key.first, true)
+        LibFreeRDP.sendKeyEvent(instance, key.first, false)
+        if (key.second)
+            LibFreeRDP.sendKeyEvent(instance, VK_LSHIFT, false)
+    }
+
+    /** Virtual-key code and shift state that produce [c] on a US keyboard. */
+    private fun usLayoutKey(c: Int): Pair<Int, Boolean>? = when (c) {
+        in 'a'.code..'z'.code -> (c - 'a'.code + VK_A) to false
+        in 'A'.code..'Z'.code -> (c - 'A'.code + VK_A) to true
+        in '0'.code..'9'.code -> (c - '0'.code + VK_0) to false
+        ' '.code -> VK_SPACE to false
+        '\t'.code -> VK_TAB to false
+        '\n'.code -> VK_RETURN to false
+        ';'.code -> VK_OEM_1 to false
+        '='.code -> VK_OEM_PLUS to false
+        ','.code -> VK_OEM_COMMA to false
+        '-'.code -> VK_OEM_MINUS to false
+        '.'.code -> VK_OEM_PERIOD to false
+        '/'.code -> VK_OEM_2 to false
+        '`'.code -> VK_OEM_3 to false
+        '['.code -> VK_OEM_4 to false
+        '\\'.code -> VK_OEM_5 to false
+        ']'.code -> VK_OEM_6 to false
+        '\''.code -> VK_OEM_7 to false
+        '!'.code -> VK_1 to true
+        '@'.code -> VK_2 to true
+        '#'.code -> VK_3 to true
+        '$'.code -> VK_4 to true
+        '%'.code -> VK_5 to true
+        '^'.code -> VK_6 to true
+        '&'.code -> VK_7 to true
+        '*'.code -> VK_8 to true
+        '('.code -> VK_9 to true
+        ')'.code -> VK_0 to true
+        '_'.code -> VK_OEM_MINUS to true
+        '+'.code -> VK_OEM_PLUS to true
+        '{'.code -> VK_OEM_4 to true
+        '}'.code -> VK_OEM_6 to true
+        '|'.code -> VK_OEM_5 to true
+        ':'.code -> VK_OEM_1 to true
+        '"'.code -> VK_OEM_7 to true
+        '<'.code -> VK_OEM_COMMA to true
+        '>'.code -> VK_OEM_PERIOD to true
+        '?'.code -> VK_OEM_2 to true
+        '~'.code -> VK_OEM_3 to true
+        else -> null
     }
 
     override fun switchKeyboard(keyboardType: Int) = Unit
@@ -351,6 +498,10 @@ class RdpActivity : AppCompatActivity(), LibFreeRDP.UIEventListener, LibFreeRDP.
             current.setSurface(BitmapDrawable(resources, newBitmap))
             sessionView.onSurfaceChange(current)
             scrollView.requestLayout()
+            // Without a tap the caret is unknown; start in the middle rather
+            // than in a corner of the desktop.
+            if (!caretAnchorSet)
+                setCaretAnchor(width / 2, height / 2)
         }
     }
 
@@ -363,6 +514,15 @@ class RdpActivity : AppCompatActivity(), LibFreeRDP.UIEventListener, LibFreeRDP.
         uiHandler.post {
             if (!connected || session !== current) return@post
             LibFreeRDP.updateGraphics(current.instance, surface, x, y, width, height)
+            // The magnifier reads the same surface, so it refreshes with the
+            // remote frame and shows typed text as it appears on the PC; when
+            // text advances past the viewport edge it pans along.
+            if (keyboardVisible) {
+                caretMagnifier.followUpdate(Rect(x, y, x + width, y + height))
+                caretX = caretMagnifier.anchorX
+                caretY = caretMagnifier.anchorY
+                caretMagnifier.setFrame(surface)
+            }
             sessionView.addInvalidRegion(Rect(x, y, x + width, y + height))
             sessionView.invalidateRegion()
         }

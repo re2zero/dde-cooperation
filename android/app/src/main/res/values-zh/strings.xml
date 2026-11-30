@@ -306,4 +306,5 @@
     <string name="control_cast_resume_failed">投屏恢复失败，请点投屏重试</string>
     <string name="rdp_keyboard">键盘</string>
     <string name="rdp_switch_back">切回投屏</string>
+    <string name="rdp_back">返回</string>
 </resources>
