@@ -217,6 +217,78 @@ if(TARGET freerdp-shadow AND TARGET freerdp-shadow-subsystem)
     if(WinPR_INCLUDE_DIR)
         target_include_directories(${PROJECT_NAME} PRIVATE ${WinPR_INCLUDE_DIR})
     endif()
+
+    # Native Wayland shadow backend. The X11 path above stays untouched; this
+    # path is selected at runtime when the compositor exposes the treeland
+    # capture and virtual input protocols.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        find_package(PkgConfig QUIET)
+        if(PkgConfig_FOUND)
+            pkg_check_modules(WAYLAND_CLIENT QUIET IMPORTED_TARGET wayland-client)
+            pkg_check_modules(XKBCOMMON QUIET IMPORTED_TARGET xkbcommon)
+        endif()
+        find_program(WAYLAND_SCANNER NAMES wayland-scanner)
+
+        if(WAYLAND_CLIENT_FOUND AND XKBCOMMON_FOUND AND WAYLAND_SCANNER)
+            set(WAYLAND_PROTOCOL_DIR
+                "${CMAKE_CURRENT_SOURCE_DIR}/net/control/wayland/protocols")
+            set(WAYLAND_GENERATED_DIR
+                "${CMAKE_CURRENT_BINARY_DIR}/wayland-generated")
+            file(MAKE_DIRECTORY "${WAYLAND_GENERATED_DIR}")
+
+            set(WAYLAND_PROTOCOL_XMLS
+                wlr-screencopy-unstable-v1
+                wlr-virtual-pointer-unstable-v1
+                virtual-keyboard-unstable-v1
+                ext-image-copy-capture-v1
+                ext-image-capture-source-v1
+                ext-foreign-toplevel-list-v1)
+            set(WAYLAND_PROTOCOL_NAMES
+                screencopy
+                virtual-pointer
+                virtual-keyboard
+                ext-image-copy-capture
+                ext-image-capture-source
+                ext-foreign-toplevel-list)
+
+            set(WAYLAND_GENERATED_SOURCES)
+            list(LENGTH WAYLAND_PROTOCOL_XMLS WAYLAND_PROTOCOL_COUNT)
+            math(EXPR WAYLAND_PROTOCOL_LAST "${WAYLAND_PROTOCOL_COUNT} - 1")
+            foreach(index RANGE ${WAYLAND_PROTOCOL_LAST})
+                list(GET WAYLAND_PROTOCOL_XMLS ${index} xml_name)
+                list(GET WAYLAND_PROTOCOL_NAMES ${index} output_name)
+                set(xml_path "${WAYLAND_PROTOCOL_DIR}/${xml_name}.xml")
+                set(c_path "${WAYLAND_GENERATED_DIR}/${output_name}-protocol.c")
+                set(h_path
+                    "${WAYLAND_GENERATED_DIR}/${output_name}-client-protocol.h")
+                add_custom_command(
+                    OUTPUT "${c_path}" "${h_path}"
+                    COMMAND ${WAYLAND_SCANNER} private-code "${xml_path}" "${c_path}"
+                    COMMAND ${WAYLAND_SCANNER} client-header "${xml_path}" "${h_path}"
+                    DEPENDS "${xml_path}"
+                    VERBATIM)
+                list(APPEND WAYLAND_GENERATED_SOURCES "${c_path}" "${h_path}")
+            endforeach()
+
+            target_sources(${PROJECT_NAME} PRIVATE
+                net/control/wayland/waylandconnection.cpp
+                net/control/wayland/waylandcapture.cpp
+                net/control/wayland/waylandinput.cpp
+                net/control/wayland/waylandshadowsubsystem.cpp
+                ${WAYLAND_GENERATED_SOURCES})
+            target_include_directories(${PROJECT_NAME} PRIVATE
+                "${WAYLAND_GENERATED_DIR}")
+            target_compile_definitions(${PROJECT_NAME} PRIVATE ENABLE_WAYLAND_SHADOW=1)
+            target_link_libraries(${PROJECT_NAME} PRIVATE
+                PkgConfig::WAYLAND_CLIENT
+                PkgConfig::XKBCOMMON)
+            message(STATUS "Phone control: Wayland shadow backend enabled")
+        else()
+            message(STATUS
+                "Phone control: Wayland shadow backend disabled "
+                "(wayland-client/xkbcommon/wayland-scanner missing)")
+        endif()
+    endif()
 else()
     message(STATUS "Phone control: FreeRDP shadow backend not found, control disabled")
 endif()

@@ -1,6 +1,6 @@
 # 手机控制 PC：本机接力协议
 
-本目录是本机交接的唯一状态源，不建 multica 任务。设计、范围、验收见 [../../phone-control-pc.md](../../phone-control-pc.md)。
+本目录是本机交接的唯一状态源，不建 multica 任务。设计、范围、验收见 [../../phone-control-pc.md](../../phone-control-pc.md)；Treeland 0.12.2 原生 Wayland 后端实施计划见 [wayland-treeland-plan.md](wayland-treeland-plan.md)，同样采用本机 relay。
 
 ## 文件
 
@@ -9,6 +9,7 @@
 | `state.yaml` | 当前棒次、分支、提交、门禁、测量、阻塞、下一步 |
 | `log.md` | 只追加的交接日志 |
 | `README.md` | 协议与操作步骤 |
+| `wayland-treeland-plan.md` | Treeland 0.12.2 原生 Wayland 后端实施计划（W0–W5；测试机 fork 源码编译安装） |
 | `spec/` | B1 冻结规范：协议、状态机、接口、测试矩阵 |
 | `report/手机控制PC-技术调研报告.html` | B7 技术调研报告：背景、现状、方案、验证、五性、小结（内联 SVG） |
 | `report/手机控制PC-技术调研报告.md` | 精简版：背景/现状/方案/实验/效果/五性/结论（表格 + SVG 图） |
@@ -26,6 +27,8 @@
 | B7 | QA/发布 | B6 | `feature/phone-control-pc` |
 
 B2、B3 可并行；B4 只依赖 B1。并行棒次用独立分支或 `git worktree`，在 B5 前合入集成分支。
+
+Treeland 原生 Wayland 另走 W0–W5（见 [wayland-treeland-plan.md](wayland-treeland-plan.md)）：W0–W4 已在测试机 headless 0.12.2 完成（含 App 级 205/206 与 X11 回归），W5 真实会话验收待做；它不再是 X11 协议里的排除项。
 
 ## 接力步骤
 
@@ -99,7 +102,8 @@ pending ──▶ ready ──▶ in_progress ──▶ ready（交接）──�
 ## 禁止项
 
 - 不建 multica 任务；不以聊天记录作为交接依据。
-- 不做 4K、Wayland、剪贴板、音频、多屏、公网穿透。
+- 不做 4K、剪贴板、音频、多屏、公网穿透。
+- Wayland 只走 treeland 0.12.2 原生链路；Weston、XWayland、uinput 不作为产品路径。
 - 不改 `APPLY_PROJECTION` 语义；不动文件传输/PC-PC 协同路径。
 - 不在 LAN 上使用 shadow `-auth`。
 - 不把未通过验收的棒次标记为 `ready`。

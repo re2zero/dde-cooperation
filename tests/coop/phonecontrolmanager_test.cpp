@@ -149,6 +149,9 @@ TEST_F(PhoneControlManagerTest, ValidRequestWithoutBackendRejects206)
     const QJsonObject res = toJson(args.at(2).toString().toStdString());
     EXPECT_EQ(res.value("flag").toInt(), 32);
     EXPECT_NE(res.value("error").toInt(), static_cast<int>(CONTROL_OK));
+    // The phone needs a machine-readable reason to show why control is
+    // unavailable (no DISPLAY, no Wayland seat, missing virtual pointer, ...).
+    EXPECT_FALSE(res.value("detail").toString().isEmpty());
 }
 
 TEST_F(PhoneControlManagerTest, AcceptPathPublishesComplete206)

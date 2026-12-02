@@ -310,3 +310,80 @@
   4K/Wayland/剪贴板/音频/多屏/公网不做。
 - B7 未完成：真机 PF-01–09/A-09/H.264/1440p 30 min、dpkg-buildpackage、CI ctest、
   600 ms 双条件、T-08 并发。状态保持 `in_progress`，`next_actions` 已更新。
+
+## 2026-12-02 — W0–W3 Treeland 原生 Wayland headless 打通
+
+- 分支 `feature/phone-control-pc`；本轮改动尚未提交（`worktree_dirty: true`）。测试机 `uzero@10.8.15.62`，全程 headless treeland，未触碰 :0。
+- W0：私有前缀 `~/work/fork/prefix` 构建 ddm 0.5.0、dde-wlroots 0.20.2.1、
+  treeland-protocols 0.9.1、treeland 0.12.2；headless `HEADLESS-1` 1280×720；
+  globals 含 screencopy v3、ext-image-copy-capture、virtual keyboard 和补丁后的 virtual pointer v2。
+- W1：waylib 新增 `WVirtualPointerManagerV1`，treeland `SessionSeatManager` attach
+  `wlr_virtual_pointer_v1`；`vp-probe`/`vp-click` 通过。删除 `WCursor::detachInputDevice()`
+  中 detach 后多余的 `wlr_cursor_map_input_to_output()`，消除 “not found in this cursor” 错误。
+- W2：新增 `waylandconnection/capture/input/shadowsubsystem`，`FreeRdpShadowServer`
+  在非 xcb 平台注册自定义 subsystem。实测 `xfreerdp3 → 127.0.0.1:33900` 收到完整应用界面。
+  修掉三个真实缺陷：`wl_output` v4 的 `name` 事件无监听导致 libwayland abort（改绑 v3）；
+  `onBufferDone` 漏发 screencopy `copy`；surface 锁内调用 `shadow_subsystem_frame_update`
+  导致首帧死锁（改为解锁后 publish）。
+- W3：虚拟指针在 pointer 创建 300 ms 后点击可切换应用标签页；RDP scancode `a/F4/Alt`
+  映射为 evdev 30/62/56；中文 `中`（U+4E2D）通过临时 `<I255>` keymap 输入搜索框成功。
+- 已知限制：screencopy 是唯一已实现采集路径（ext-image-copy-capture 仅绑定）；单输出、
+  scale=1、未叠光标；`xfreerdp3`+Xvfb 的 XTest motion y 恒 0，RDP 鼠标点击闭环未在该客户端
+  证明（直接虚拟指针输入已验证）；无虚拟指针安全 gate、无 .deb、未做真实会话/30 min/
+  100 次 start-stop/1080p-1440p 性能。
+- 下一步：W4 App 后端选择/能力探测/错误文案 + X11 回归；W5 需用户确认后手动切真实
+  treeland 会话，再做性能/soak/重连/安全门禁/打包。
+
+### 追加验证（同日）
+
+- headless 生命周期：`harness --cycles 100` → 100/100 启动成功，0 失败；fds 22–25、
+  threads 5–6，循环后回落，未见持续泄漏。
+- X11 回归：`DISPLAY=:99 QT_QPA_PLATFORM=xcb` 下同一 `FreeRdpShadowServer` 走 X11
+  builtin；:98 的 `xfreerdp3` 收到 Xvfb red root + xmessage 画面，X11 路径正常。
+- W4 状态改为 in_progress（backendAvailable + X11 smoke 已过，App 级 205 错误文案未验）；
+  W5 仍 pending，等待用户批准的 treeland 真实会话切换。
+
+## 2026-12-02 — W4 收尾（App 能力探测、生命周期加固、X11 回归）
+
+- 分支 `feature/phone-control-pc`；仍未提交。测试机 `uzero@10.8.15.62`，headless
+  treeland 0.12.2；:0 未触碰。
+- 实现：
+  - `backendAvailable()` 按平台分流：xcb 要求 `DISPLAY`；wayland 要求
+    `WAYLAND_DISPLAY` 且独立探测 capture + seat + virtual keyboard + virtual pointer，
+    缺项返回可读原因；其他平台报 unsupported。
+  - `subsystemInit()` 同步要求 capture + input；`WaylandInput::init()` 要求
+    keyboard/keymap/pointer 全部成功，不再静默降级为只能看不能控。
+  - FreeRDP 会在 clients 尚未 drain 时调用 subsystem `Stop`，客户端线程仍可能投递输入；
+    把 capture/input/connection 销毁移到 `subsystemUninit()`，`Stop` 只 join 采集线程，
+    消除 use-after-free 窗口。
+  - `buffer_done` 无 shm buffer 时结束该帧，避免 pending 永久卡住；滚轮按 RDP flags
+    低字节（120/格）换算 Wayland axis，不再固定 ±10。
+  - `tests/coop/CMakeLists.txt` 补 `X11/Xtst` 链接，修复 `DOTEST=ON` 时
+    `freerdpshadowserver.cpp` 的 XTest 符号未链接。
+- 验证：
+  - `build-wayland` Release 全量构建通过。
+  - `harness --cycles 100`（最终代码）：100/100 启动成功，0 失败；fds 22–23、
+    threads 5–6，无持续泄漏。
+  - `coop_tests` offscreen：632 项 623 通过 / 9 跳过（真实 shadow 套件）/ 0 失败。
+  - X11：`DISPLAY=:99 QT_QPA_PLATFORM=xcb` 下 `FreeRdpShadowServerTest.*` +
+    `PhoneControlManagerTest.AcceptPathPublishesComplete206` **9/9 通过**；
+    `xfreerdp3` 在 :98 收到 Xvfb red root + xmessage，`RDP client connected: test`。
+  - 能力探测：headless 0.12.2 `backendAvailable=true`；系统 treeland 0.11 headless
+    为 `false "wl_seat missing"`（0.11 headless 无 seat），证明缺输入能力时 205 阶段
+    会拒绝。准确“virtual pointer missing”文案需在有 seat 的真实 0.11 会话复验。
+- 未完成：App 级 205→RDP→键鼠→207 真机闭环、真实 treeland 会话、1080p/1440p、
+  30 min soak、重连、虚拟指针安全 gate、.deb/回滚包；均归 W5。
+- 下一步：向用户申请手动切真实 treeland 会话；批准后执行 W5。
+
+### W4 完成（同日）
+
+- `tests/coop` 在 Linux 上编译 Wayland 后端（同步 `ENABLE_WAYLAND_SHADOW`、生成协议、链接
+  wayland-client/xkbcommon），`coop_tests` 632 项仍为 623 通过 / 9 跳过 / 0 失败。
+- App 级接受路径：headless treeland 0.12.2 下
+  `PhoneControlManagerTest.AcceptPathPublishesComplete206` **通过**，验证
+  `PhoneControlManager → FreeRdpShadowServer → 206` 完整字段。
+- App 级拒绝路径：系统 treeland 0.11 headless（无 seat）下
+  `ValidRequestWithoutBackendRejects206` **通过**，实际 206 为
+  `{"error":4,"detail":"wl_seat missing","flag":32}`；测试新增 detail 非空断言。
+- W4 置 done；W5 等待用户批准的 treeland 真实会话，重点验证真机
+  205→RDP 画面→键鼠/中文→207、1080p/1440p、30 min soak、重连、安全 gate、打包。

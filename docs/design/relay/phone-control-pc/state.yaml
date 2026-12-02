@@ -1,6 +1,6 @@
 project: phone-control-pc
 protocol_version: 1
-updated_at: "2026-11-28T11:45:57+08:00"
+updated_at: "2026-12-02T19:35:00+08:00"
 current_baton: B7
 status: in_progress
 owner: zcode-main
@@ -10,6 +10,8 @@ base_commit: 9a3b8c9d872da40938b4aee5caf56f13ee62429d
 started_at: "2026-11-28T10:02:01+08:00"
 last_commit: 67e0a018
 last_good_commit: e0ca76ad
+worktree_dirty: true
+last_commit_note: "Wayland W0–W3 code/docs are uncommitted on feature/phone-control-pc"
 
 review:
   spec_version: 1
@@ -21,24 +23,91 @@ review:
   decision: "按推荐方案通过；D4/D10/D13 保持 v1，不改协议"
 
 scope:
-  platform: x11
+  platform: "x11 + treeland-wayland"
   resolutions:
     - "1920x1080"
     - "2560x1440"
   excluded:
     - "3840x2160"
-    - wayland
     - clipboard
     - audio
     - multi-monitor
     - public-internet
   helper_process_allowed: true
+  wayland_note: "Treeland 0.12.2 native backend tracked separately under wayland_treeland; Weston/XWayland/uinput are not product paths"
 
 gates:
   G1_embed_or_helper: decided_in_process
   G2_tunnel_or_direct: decided_tunnel
   G3_1080p_1440p_performance: "conditional: 1080p E2E/30 min + 1440p shadow benchmark pass; real-device 1440p/H.264/input latency deferred to B7"
   G4_go_no_go: go
+
+wayland_treeland:
+  updated_at: "2026-12-02T19:35:00+08:00"
+  current_baton: W5
+  status: w4_done_w5_pending
+  owner: zcode-main
+  branch: feature/phone-control-pc
+  worktree_dirty: true
+  document: docs/design/relay/phone-control-pc/wayland-treeland-plan.md
+  test_machine: "uzero@10.8.15.62"
+  environment: "headless treeland 0.12.2, private XDG_RUNTIME_DIR/DBus, 1280x720 HEADLESS-1; :0 untouched"
+  artifacts:
+    treeland_prefix: "/home/uzero/work/fork/prefix"
+    dde_build: "/home/uzero/work/fork/dde-coop/build-wayland"
+    verification: "/home/uzero/tmp/treeland-0122/{harness,probe,shadow-config}"
+    packages: "not built yet"
+  batons:
+    W0:
+      title: "ddm 0.5 / dde-wlroots 0.20.2 / protocols 0.9.1 / treeland 0.12.2 private build + headless globals"
+      status: done
+      evidence: "headless treeland starts; screencopy/virtual-keyboard/patched virtual-pointer globals present"
+    W1:
+      title: "treeland/waylib virtual pointer patch"
+      status: done
+      evidence: "vp-probe/vp-click; pointer creates/attaches; detach warning removed"
+    W2:
+      title: "WaylandShadowSubsystem + wlr-screencopy capture"
+      status: done
+      evidence: "xfreerdp3 connected to 127.0.0.1:33900; full app UI received at 1280x720 XRGB8888 stride 5120; 16fps loop"
+      fixes:
+        - "bind wl_output v3 (v4 name event had NULL listener)"
+        - "send zwlr_screencopy_frame_v1.copy from buffer_done"
+        - "publish frame_update outside surface lock to avoid first-frame deadlock"
+    W3:
+      title: "virtual pointer/keyboard/Unicode headless E2E"
+      status: done
+      evidence: "delayed vp-click switched app tabs; RDP scancodes a/F4/Alt mapped to evdev 30/62/56; CJK U+4E2D typed into search via temporary <I255> keymap"
+    W4:
+      title: "App backend selection/capability probe/error messages + X11 regression"
+      status: done
+      evidence:
+        - "backendAvailable() selects xcb/X11 vs wayland capability probe (capture + seat + virtual keyboard + virtual pointer)"
+        - "subsystemInit() requires capture+input synchronously; WaylandInput::init() fails if keyboard/keymap/pointer missing"
+        - "lifecycle teardown moved to subsystemUninit() so FreeRDP cannot drain clients after input destruction"
+        - "X11 smoke: xfreerdp3 on :98 received Xvfb red root + xmessage; 'RDP client connected: test'"
+        - "coop_tests 632: 623 passed, 9 skipped (COO_TEST_FREERDP), 0 failed; X11 backend subset 9/9 passed"
+        - "headless treeland 0.12.2 backendAvailable=true; system treeland 0.11 headless backendAvailable=false 'wl_seat missing'"
+        - "final lifecycle: 100/100 start-stop, fds 22-23, threads 5-6"
+        - "coop_tests now compiles the Wayland backend; AcceptPathPublishesComplete206 passed on headless 0.12.2"
+        - "205 rejection on system treeland 0.11: 206 {error:4, detail:'wl_seat missing', flag:32}"
+      remaining:
+        - "real phone 205->RDP->input->207 E2E (W5)"
+    W5:
+      title: "real treeland session acceptance, performance/soak/100 start-stop, security gate, packaging"
+      status: pending
+      evidence:
+        - "final headless lifecycle: 100/100 start/stop, fds 22-23, threads 5-6, no failure"
+      blocker: "requires user-approved manual switch to a real treeland session"
+  known_issues:
+    - "screencopy is the only implemented capture path; ext-image-copy-capture is bound but unused"
+    - "single output, scale=1 assumption; cursor not blended into captured frame"
+    - "xfreerdp3 + Xvfb test client sends absolute y=0 for XTest motion; RDP mouse click E2E not proven with this client (direct virtual-pointer input is proven)"
+    - "no virtual-pointer security gate yet"
+    - "no .deb / real-session / 30min / 1080p-1440p measurements yet"
+  next_actions:
+    - "W5: ask user to approve manual switch to treeland; then real 205->RDP->input->207, 1080p/1440p, 30min soak, reconnect, security gate, packaging"
+    - "optional: implement ext-image-copy-capture as primary and wlr-screencopy fallback"
 
 batons:
   B1:

@@ -31,6 +31,10 @@
 #    include <openssl/pem.h>
 #    include <openssl/x509.h>
 
+#    ifdef ENABLE_WAYLAND_SHADOW
+#        include "wayland/waylandshadowsubsystem.h"
+#    endif
+
 #    ifdef __linux__
 #        include <X11/Xlib.h>
 #        include <X11/extensions/XTest.h>
@@ -161,6 +165,7 @@ struct FreeRdpShadowServer::Impl {
     QString fingerprint;
     ControlError lastError { CONTROL_OK };
     std::atomic<int> authAttempts { 0 };
+    bool waylandBackend { false };
 
 #ifdef ENABLE_PHONE_CONTROL
     rdpShadowServer *server { nullptr };
@@ -341,23 +346,40 @@ FreeRdpShadowServer::~FreeRdpShadowServer()
 bool FreeRdpShadowServer::backendAvailable(QString *reason)
 {
 #ifdef ENABLE_PHONE_CONTROL
-    if (qEnvironmentVariableIsEmpty("DISPLAY")) {
-        if (reason)
-            *reason = QStringLiteral("no DISPLAY");
-        return false;
-    }
     if (!QGuiApplication::instance()) {
         if (reason)
             *reason = QStringLiteral("no QGuiApplication");
         return false;
     }
+
     const QString platform = QGuiApplication::platformName();
-    if (platform != QStringLiteral("xcb")) {
-        if (reason)
-            *reason = QStringLiteral("unsupported platform: %1").arg(platform);
-        return false;
+    if (platform == QStringLiteral("xcb")) {
+        if (qEnvironmentVariableIsEmpty("DISPLAY")) {
+            if (reason)
+                *reason = QStringLiteral("no DISPLAY");
+            return false;
+        }
+        return true;
     }
-    return true;
+
+    if (platform == QStringLiteral("wayland") || platform.startsWith(QStringLiteral("wayland"))) {
+#    ifdef ENABLE_WAYLAND_SHADOW
+        if (qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY")) {
+            if (reason)
+                *reason = QStringLiteral("no WAYLAND_DISPLAY");
+            return false;
+        }
+        return wayland::probe(reason);
+#    else
+        if (reason)
+            *reason = QStringLiteral("Wayland shadow backend is not compiled in");
+        return false;
+#    endif
+    }
+
+    if (reason)
+        *reason = QStringLiteral("unsupported platform: %1").arg(platform);
+    return false;
 #else
     if (reason)
         *reason = QStringLiteral("FreeRDP shadow support is not compiled in");
@@ -387,6 +409,12 @@ bool FreeRdpShadowServer::start(const Config &config)
         return false;
     }
 
+    if (!QGuiApplication::instance()) {
+        d->lastError = CONTROL_UNSUPPORTED;
+        return false;
+    }
+    d->waylandBackend = QGuiApplication::platformName() != QStringLiteral("xcb");
+
     if (config.username.isEmpty() || config.password.isEmpty() || config.configPath.isEmpty()) {
         d->lastError = CONTROL_INTERNAL;
         return false;
@@ -414,10 +442,15 @@ bool FreeRdpShadowServer::start(const Config &config)
     d->state = State::Starting;
     d->lastError = CONTROL_OK;
 
-    static std::once_flag entryOnce;
-    std::call_once(entryOnce, [] {
+    if (d->waylandBackend) {
+#ifdef ENABLE_WAYLAND_SHADOW
+        shadow_subsystem_set_entry(&wayland::subsystemEntry);
+#else
         shadow_subsystem_set_entry_builtin("X11");
-    });
+#endif
+    } else {
+        shadow_subsystem_set_entry_builtin("X11");
+    }
 
     bool shadowStarted = false;
     const int attempts = config.port != 0 ? 1 : qMin(kPortAttempts, ports.size());
@@ -531,8 +564,10 @@ bool FreeRdpShadowServer::startOnPort(quint16 port, bool *retryable)
         server->subsystem->ClientDisconnect = &Impl::onClientDisconnect;
 #    ifdef __linux__
         // The X11 shadow backend leaves unicode keyboard events unimplemented;
-        // IME text from the phone is injected through XTest instead.
-        server->subsystem->UnicodeKeyboardEvent = &Impl::onUnicodeKeyboardEvent;
+        // IME text from the phone is injected through XTest instead. The
+        // Wayland subsystem uploads a keymap and handles Unicode itself.
+        if (!d->waylandBackend)
+            server->subsystem->UnicodeKeyboardEvent = &Impl::onUnicodeKeyboardEvent;
 #    endif
     }
 

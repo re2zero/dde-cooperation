@@ -3,6 +3,52 @@
 # -fno-access-control 允许测试访问私有成员。
 # 照搬 cooperation-core 的精确 glob + 定义 + 依赖。
 set(CD ${CMAKE_SOURCE_DIR}/src/lib/cooperation/core)
+set(COOP_WAYLAND_ENABLED FALSE)
+set(COOP_WAYLAND_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/wayland-generated")
+set(COOP_WAYLAND_GENERATED_SOURCES)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(COOP_WAYLAND_CLIENT QUIET IMPORTED_TARGET wayland-client)
+        pkg_check_modules(COOP_XKBCOMMON QUIET IMPORTED_TARGET xkbcommon)
+    endif()
+    find_program(COOP_WAYLAND_SCANNER NAMES wayland-scanner)
+    if(COOP_WAYLAND_CLIENT_FOUND AND COOP_XKBCOMMON_FOUND AND COOP_WAYLAND_SCANNER)
+        file(MAKE_DIRECTORY "${COOP_WAYLAND_GENERATED_DIR}")
+        set(COOP_WAYLAND_PROTOCOL_DIR "${CD}/net/control/wayland/protocols")
+        set(COOP_WAYLAND_PROTOCOLS
+            wlr-screencopy-unstable-v1
+            wlr-virtual-pointer-unstable-v1
+            virtual-keyboard-unstable-v1
+            ext-image-copy-capture-v1
+            ext-image-capture-source-v1
+            ext-foreign-toplevel-list-v1)
+        set(COOP_WAYLAND_NAMES
+            screencopy
+            virtual-pointer
+            virtual-keyboard
+            ext-image-copy-capture
+            ext-image-capture-source
+            ext-foreign-toplevel-list)
+        list(LENGTH COOP_WAYLAND_PROTOCOLS COOP_WAYLAND_COUNT)
+        math(EXPR COOP_WAYLAND_LAST "${COOP_WAYLAND_COUNT} - 1")
+        foreach(index RANGE ${COOP_WAYLAND_LAST})
+            list(GET COOP_WAYLAND_PROTOCOLS ${index} xml_name)
+            list(GET COOP_WAYLAND_NAMES ${index} output_name)
+            set(xml_path "${COOP_WAYLAND_PROTOCOL_DIR}/${xml_name}.xml")
+            set(c_path "${COOP_WAYLAND_GENERATED_DIR}/${output_name}-protocol.c")
+            set(h_path "${COOP_WAYLAND_GENERATED_DIR}/${output_name}-client-protocol.h")
+            add_custom_command(
+                OUTPUT "${c_path}" "${h_path}"
+                COMMAND ${COOP_WAYLAND_SCANNER} private-code "${xml_path}" "${c_path}"
+                COMMAND ${COOP_WAYLAND_SCANNER} client-header "${xml_path}" "${h_path}"
+                DEPENDS "${xml_path}"
+                VERBATIM)
+            list(APPEND COOP_WAYLAND_GENERATED_SOURCES "${c_path}" "${h_path}")
+        endforeach()
+        set(COOP_WAYLAND_ENABLED TRUE)
+    endif()
+endif()
 
 # === 完全复制 cooperation-core 的源码 glob (PLUGIN + COMPAT + Linux BUSS) ===
 file(GLOB COOP_SRC
@@ -36,9 +82,15 @@ file(GLOB COOP_SRC
     "${CD}/net/linux/*.cpp"
     "${CD}/net/helper/phonehelper*.cpp"
     "${CD}/net/control/*.cpp"
+    "${CD}/net/control/wayland/*.cpp"
     "${CD}/net/*.h" "${CD}/net/*_p.h" "${CD}/net/helper/*_p.h"
     "${CD}/discover/*.h" "${CD}/discover/*_p.h"
     "${CD}/gui/*.h" "${CD}/gui/*_p.h" "${CD}/gui/*/*.h" "${CD}/*_p.h")
+
+if(COOP_WAYLAND_ENABLED)
+    enable_language(C)
+    list(APPEND COOP_SRC ${COOP_WAYLAND_GENERATED_SOURCES})
+endif()
 
 find_package(GTest REQUIRED)
 find_package(Qt6 COMPONENTS Core Widgets Gui Network Concurrent DBus Test REQUIRED)
@@ -85,8 +137,12 @@ add_executable(coop_tests ${COOP_SRC}
     ${CMAKE_SOURCE_DIR}/tests/session_core/session_integration_test.cpp)
 target_compile_options(coop_tests PRIVATE -fno-access-control -fprofile-arcs -ftest-coverage)
 target_compile_definitions(coop_tests PRIVATE EXECUTABLE_PROG_DIR="${CMAKE_BINARY_DIR}" ENABLE_PHONE=1)
+if(COOP_WAYLAND_ENABLED)
+    target_compile_definitions(coop_tests PRIVATE ENABLE_WAYLAND_SHADOW=1)
+endif()
 target_include_directories(coop_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/src ${CD}
+    ${COOP_WAYLAND_GENERATED_DIR}
     ${CMAKE_SOURCE_DIR}/src/lib/common
     ${CMAKE_SOURCE_DIR}/src/lib/common/session
     ${CMAKE_SOURCE_DIR}/tests/common
@@ -98,6 +154,10 @@ target_link_libraries(coop_tests PRIVATE
     Dtk6::Core Dtk6::Gui Dtk6::Widget
     QtZeroConf slotipc
     logging sessionmanager sslconf basekit fmt proto httpweb session)
+if(COOP_WAYLAND_ENABLED)
+    target_link_libraries(coop_tests PRIVATE
+        PkgConfig::COOP_WAYLAND_CLIENT PkgConfig::COOP_XKBCOMMON)
+endif()
 if(QRENCODE_LIBRARY)
     target_link_libraries(coop_tests PRIVATE ${QRENCODE_LIBRARY})
 endif()
@@ -124,6 +184,15 @@ if(TARGET freerdp-shadow AND TARGET freerdp-shadow-subsystem)
     endif()
     if(WinPR_INCLUDE_DIR)
         target_include_directories(coop_tests PRIVATE ${WinPR_INCLUDE_DIR})
+    endif()
+    # freerdpshadowserver.cpp injects X11 unicode text through XTest.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        find_package(X11 REQUIRED)
+        if(NOT X11_XTest_LIB)
+            message(FATAL_ERROR "Phone control tests need libXtst")
+        endif()
+        target_include_directories(coop_tests PRIVATE ${X11_INCLUDE_DIR})
+        target_link_libraries(coop_tests PRIVATE ${X11_LIBRARIES} ${X11_XTest_LIB})
     endif()
 endif()
 target_link_options(coop_tests PRIVATE -fprofile-arcs -ftest-coverage -Wl,--allow-multiple-definition)
