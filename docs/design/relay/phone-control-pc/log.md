@@ -401,4 +401,4 @@
   `shadow_subsystem_frame_update()`；poll/dispatch 失败时同时把 `running` 置 false。
 - 复测：修复后首连、重连截图均显示完整应用界面；`coop_tests` 632 项 623 通过/9 跳过/
   0 失败；Wayland `AcceptPathPublishesComplete206` 通过；X11 backend 9/9。
-- 提交记录：W4 主提交 `8dd6abe2`；边界修复提交 `10986f73`。
+- 提交记录：W4 主提交 `8dd6abe2`；边界修复提交 `10986f73`；treeland 虚拟指针补丁 `cb0c0b4`（fork 分支 `feature/phone-control-virtual-pointer`）。

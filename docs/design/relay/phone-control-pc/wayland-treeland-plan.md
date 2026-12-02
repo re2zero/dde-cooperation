@@ -237,6 +237,7 @@ FreeRDP 侧不改本体：`shadow_subsystem_set_entry(pfnShadowSubsystemEntry)`�
 - 协议探针 `vp-probe` 成功；`vp-click` 可移动/点击。
 - 修正 waylib `WCursor::detachInputDevice()` 在 detach 后调用 `wlr_cursor_map_input_to_output()` 产生的 “not found in this cursor” 错误：本实现不做单设备输出映射，直接去掉多余 unmap。
 - 清理了调试期间在 `WSeat`/`EventItem`/`CompositorInputFilter` 加的日志，补丁只保留正式逻辑。
+- 补丁提交：treeland fork `feature/phone-control-virtual-pointer` @ `cb0c0b4`（waylib + SessionSeatManager + WCursor）。
 
 ### W2 WaylandShadowSubsystem + 采集
 

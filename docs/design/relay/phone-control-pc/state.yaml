@@ -1,6 +1,6 @@
 project: phone-control-pc
 protocol_version: 1
-updated_at: "2026-12-03T00:45:00+08:00"
+updated_at: "2026-12-03T00:55:00+08:00"
 current_baton: B7
 status: in_progress
 owner: zcode-main
@@ -43,7 +43,7 @@ gates:
   G4_go_no_go: go
 
 wayland_treeland:
-  updated_at: "2026-12-03T00:45:00+08:00"
+  updated_at: "2026-12-03T00:55:00+08:00"
   current_baton: W5
   status: w4_done_w5_pending
   owner: zcode-main
@@ -58,6 +58,7 @@ wayland_treeland:
     treeland_prefix: "/home/uzero/work/fork/prefix"
     dde_build: "/home/uzero/work/fork/dde-coop/build-wayland"
     verification: "/home/uzero/tmp/treeland-0122/{harness,probe,shadow-config}"
+    treeland_patch: "/home/uzero/work/fork/treeland branch feature/phone-control-virtual-pointer @ cb0c0b4"
     packages: "not built yet"
   batons:
     W0:
@@ -67,7 +68,7 @@ wayland_treeland:
     W1:
       title: "treeland/waylib virtual pointer patch"
       status: done
-      evidence: "vp-probe/vp-click; pointer creates/attaches; detach warning removed"
+      evidence: "vp-probe/vp-click; pointer creates/attaches; detach warning removed; commit cb0c0b4 on feature/phone-control-virtual-pointer"
     W2:
       title: "WaylandShadowSubsystem + wlr-screencopy capture"
       status: done
