@@ -1,6 +1,6 @@
 project: phone-control-pc
 protocol_version: 1
-updated_at: "2026-12-03T00:40:00+08:00"
+updated_at: "2026-12-03T00:45:00+08:00"
 current_baton: B7
 status: in_progress
 owner: zcode-main
@@ -43,12 +43,14 @@ gates:
   G4_go_no_go: go
 
 wayland_treeland:
-  updated_at: "2026-12-03T00:40:00+08:00"
+  updated_at: "2026-12-03T00:45:00+08:00"
   current_baton: W5
   status: w4_done_w5_pending
   owner: zcode-main
   branch: feature/phone-control-pc
+  last_commit: "10986f73"
   worktree_dirty: true
+  worktree_note: "only pre-existing unrelated untracked artifacts remain"
   document: docs/design/relay/phone-control-pc/wayland-treeland-plan.md
   test_machine: "uzero@10.8.15.62"
   environment: "headless treeland 0.12.2, private XDG_RUNTIME_DIR/DBus, 1280x720 HEADLESS-1; :0 untouched"
@@ -107,6 +109,7 @@ wayland_treeland:
     - "xfreerdp3 + Xvfb test client sends absolute y=0 for XTest motion; RDP mouse click E2E not proven with this client (direct virtual-pointer input is proven)"
     - "no virtual-pointer security gate yet"
     - "no .deb / real-session / 30min / 1080p-1440p measurements yet"
+    - "non-BMP text (emoji) is not covered: RDP unicode events are uint16 and the Android JNI path truncates codepoints"
   next_actions:
     - "W5: ask user to approve manual switch to treeland; then real 205->RDP->input->207, 1080p/1440p, 30min soak, reconnect, security gate, packaging"
     - "optional: implement ext-image-copy-capture as primary and wlr-screencopy fallback"
