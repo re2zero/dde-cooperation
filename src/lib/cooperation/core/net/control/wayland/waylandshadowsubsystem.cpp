@@ -116,6 +116,26 @@ BOOL onExtendedMouse(rdpShadowSubsystem *subsystem, rdpShadowClient *client, UIN
     return TRUE;
 }
 
+void processSubsystemMessages(WaylandShadowSubsystem *subsystem, WaylandContext *ctx)
+{
+    if (!subsystem || !ctx || !subsystem->common.MsgPipe)
+        return;
+
+    wMessage message {};
+    while (MessageQueue_Peek(subsystem->common.MsgPipe->In, &message, TRUE)) {
+        if (message.id == SHADOW_MSG_IN_REFRESH_REQUEST_ID) {
+            // A client has just activated or requested a full refresh. The
+            // compositor frame may be unchanged since the previous client, so
+            // republish the current surface instead of waiting for a diff.
+            shadow_subsystem_frame_update(&subsystem->common);
+        } else if (message.id == WMQ_QUIT) {
+            ctx->running.store(false);
+        }
+        if (message.Free)
+            message.Free(&message);
+    }
+}
+
 void runCaptureLoop(WaylandShadowSubsystem *subsystem)
 {
     WaylandContext *ctx = subsystem ? subsystem->ctx : nullptr;
@@ -175,6 +195,10 @@ void runCaptureLoop(WaylandShadowSubsystem *subsystem)
 
     auto nextFrame = std::chrono::steady_clock::now();
     while (ctx->running.load()) {
+        processSubsystemMessages(subsystem, ctx);
+        if (!ctx->running.load())
+            break;
+
         if (display) {
             wl_display_dispatch_pending(display);
             wl_display_flush(display);
@@ -189,12 +213,15 @@ void runCaptureLoop(WaylandShadowSubsystem *subsystem)
         if (rc < 0) {
             if (errno == EINTR)
                 continue;
+            WLOG << "phone control: Wayland capture poll failed";
+            ctx->running.store(false);
             break;
         }
 
         if (waylandFd >= 0 && (fds[0].revents & (POLLIN | POLLERR | POLLHUP))) {
             if (wl_display_dispatch(display) < 0) {
                 WLOG << "phone control: Wayland display dispatch failed";
+                ctx->running.store(false);
                 break;
             }
         }

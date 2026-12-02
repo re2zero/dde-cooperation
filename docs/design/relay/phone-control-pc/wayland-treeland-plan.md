@@ -264,6 +264,7 @@ FreeRDP 侧不改本体：`shadow_subsystem_set_entry(pfnShadowSubsystemEntry)`�
 - 采集加固：`buffer_done` 时若 shm buffer 创建失败，主动结束该帧而不是永久 pending；鼠标滚轮按 RDP flags 低字节（120/格）换算 Wayland axis，不再固定 ±10。
 - 构建：Wayland 后端在 `build-wayland` Release 全量构建通过；`tests/coop/CMakeLists.txt` 补上 `X11/Xtst` 链接（`freerdpshadowserver.cpp` 的 XTest Unicode 路径需要），并在 Linux 上把 Wayland 源码/生成协议编译进 `coop_tests`，使 205 接受/拒绝路径可在 Wayland 测试。
 - App 级 205/206：`PhoneControlManagerTest.AcceptPathPublishesComplete206` 在 headless treeland 0.12.2 下通过（真实 `PhoneControlManager` → `FreeRdpShadowServer` → 206 完整字段）；`ValidRequestWithoutBackendRejects206` 在无 seat 的系统 treeland 0.11 下通过，实际 206 为 `{"error":4,"detail":"wl_seat missing","flag":32}`。
+- 边界用例发现并修复：RDP 客户端断开后重连时画面全黑。原因是 FreeRDP 在 client activate 时向 subsystem `MsgPipe->In` 投递 `SHADOW_MSG_IN_REFRESH_REQUEST_ID`，Wayland 采集线程没有泵消息，屏幕无变化时不会重新发布 surface。现在每轮采集循环非阻塞 `MessageQueue_Peek`，收到 refresh request 直接 `shadow_subsystem_frame_update()`；修复后首连、断线重连均能拿到完整画面（截图验证）。
 
 ### 产物与限制
 

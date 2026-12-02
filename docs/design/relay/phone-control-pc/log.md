@@ -387,3 +387,18 @@
   `{"error":4,"detail":"wl_seat missing","flag":32}`；测试新增 detail 非空断言。
 - W4 置 done；W5 等待用户批准的 treeland 真实会话，重点验证真机
   205→RDP 画面→键鼠/中文→207、1080p/1440p、30 min soak、重连、安全 gate、打包。
+
+## 2026-12-03 — W4 边界测试与重连修复
+
+- 边界测试：
+  - 带 RDP 客户端 stop：10/10 轮 `harness 5s + xfreerdp3` 均 `server_rc=0`，客户端断开后服务正常退出。
+  - 同一 server 内客户端断开再重连：server 记录两次 `RDP client connected`，无崩溃/hang。
+  - 最终 headless 生命周期：100/100 start/stop，fds 22–23、threads 5–6。
+- 发现并修复：首连正常，但**断开重连后画面全黑**。FreeRDP 在 client activate 时向
+  `subsystem->MsgPipe->In` 投递 `SHADOW_MSG_IN_REFRESH_REQUEST_ID`，Wayland 采集线程
+  未处理；surface 已有旧画面且屏幕无变化，采集 diff 为 0，导致新客户端收不到首帧。
+  修复：采集循环每轮非阻塞 `MessageQueue_Peek`，收到 refresh request 调用
+  `shadow_subsystem_frame_update()`；poll/dispatch 失败时同时把 `running` 置 false。
+- 复测：修复后首连、重连截图均显示完整应用界面；`coop_tests` 632 项 623 通过/9 跳过/
+  0 失败；Wayland `AcceptPathPublishesComplete206` 通过；X11 backend 9/9。
+- 提交记录：W4 主提交 `8dd6abe2`；本边界修复另提交。
