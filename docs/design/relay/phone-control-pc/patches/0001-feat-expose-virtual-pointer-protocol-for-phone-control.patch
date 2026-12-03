@@ -1,0 +1,291 @@
+From cb0c0b49dc4e708cf1ac613507cec30847d7bb21 Mon Sep 17 00:00:00 2001
+From: re2zero <yangwu@uniontech.com>
+Date: Thu, 3 Dec 2026 00:40:11 +0800
+Subject: [PATCH] feat: expose virtual pointer protocol for phone control
+
+Add a waylib WVirtualPointerManagerV1 that wraps wlr_virtual_pointer_v1
+and attach incoming virtual pointers to the session seat. This gives
+native Wayland phone-control clients a pointer injection path without
+uinput.
+
+Also drop the unnecessary cursor-output unmap after detaching an input
+device; wlr_cursor_map_input_to_output() warns once the device is gone.
+
+Log: expose treeland virtual pointer protocol
+---
+ src/session/sessionseatmanager.cpp            | 44 +++++++++++++
+ src/session/sessionseatmanager.h              |  4 ++
+ waylib/src/server/CMakeLists.txt              |  3 +
+ waylib/src/server/kernel/wcursor.cpp          |  3 +-
+ waylib/src/server/kernel/wlr_all.h            |  1 +
+ .../protocols/private/wvirtualpointerv1.cpp   | 64 +++++++++++++++++++
+ .../protocols/private/wvirtualpointerv1_p.h   | 38 +++++++++++
+ 7 files changed, 156 insertions(+), 1 deletion(-)
+ create mode 100644 waylib/src/server/protocols/private/wvirtualpointerv1.cpp
+ create mode 100644 waylib/src/server/protocols/private/wvirtualpointerv1_p.h
+
+diff --git a/src/session/sessionseatmanager.cpp b/src/session/sessionseatmanager.cpp
+index 7b67de9..df5943b 100644
+--- a/src/session/sessionseatmanager.cpp
++++ b/src/session/sessionseatmanager.cpp
+@@ -19,6 +19,11 @@
+ #include <wtextinputv2_p.h>
+ #include <wtextinputv3_p.h>
+ #include <wvirtualkeyboardv1_p.h>
++#include <wvirtualpointerv1_p.h>
++#include <winputdevice.h>
++#include <wscoplistener.h>
++
++#include <wlr_all.h>
+ 
+ WAYLIB_SERVER_USE_NAMESPACE
+ 
+@@ -41,6 +46,16 @@ SessionSeatManager::SessionSeatManager(Session *session)
+ 
+ SessionSeatManager::~SessionSeatManager()
+ {
++    // Virtual pointer wrappers have destroy listeners that capture this
++    // manager; release them before the seats and helpers go away.
++    const auto virtualPointers = m_virtualPointers;
++    m_virtualPointers.clear();
++    for (auto *device : virtualPointers) {
++        if (device->seat())
++            device->seat()->detachInputDevice(device);
++        delete device;
++    }
++
+     if (m_candidatePanels)
+         delete m_candidatePanels;
+ 
+@@ -119,6 +134,35 @@ void SessionSeatManager::createInputMethodProtocols()
+     session()->attachInterface(m_inputMethodProtocols.textInputV2);
+     session()->attachInterface(m_inputMethodProtocols.textInputV3);
+     session()->attachInterface(m_inputMethodProtocols.virtualKeyboard);
++
++    m_virtualPointerManager = new WVirtualPointerManagerV1;
++    session()->attachInterface(m_virtualPointerManager);
++    connect(m_virtualPointerManager, &WVirtualPointerManagerV1::newVirtualPointer,
++            this, [this] (wlr_virtual_pointer_v1 *virtualPointer,
++                          wlr_seat *suggestedSeat,
++                          wlr_output *suggestedOutput) {
++        Q_UNUSED(suggestedOutput);
++
++        const auto sessionSeats = seats();
++        WSeat *seat = suggestedSeat ? WSeat::fromHandle(suggestedSeat) : nullptr;
++        if (!seat || !sessionSeats.contains(seat))
++            seat = fallbackSeat();
++        if (!seat && !sessionSeats.isEmpty())
++            seat = sessionSeats.first();
++        if (!seat)
++            return;
++
++        auto *device = new WInputDevice(&virtualPointer->pointer.base, true);
++        m_virtualPointers.append(device);
++        seat->attachInputDevice(device);
++        device->listeners()->add(&virtualPointer->pointer.base.events.destroy, this,
++            [this, device] (void *) {
++            if (device->seat())
++                device->seat()->detachInputDevice(device);
++            m_virtualPointers.removeOne(device);
++            delete device;
++        });
++    });
+ }
+ 
+ WSeat *SessionSeatManager::fallbackSeat() const
+diff --git a/src/session/sessionseatmanager.h b/src/session/sessionseatmanager.h
+index 2a02dd0..7bb9a52 100644
+--- a/src/session/sessionseatmanager.h
++++ b/src/session/sessionseatmanager.h
+@@ -16,6 +16,8 @@ class IMCandidatePanelManager;
+ WAYLIB_SERVER_BEGIN_NAMESPACE
+ class WSeat;
+ class WPointerGesturesV1;
++class WInputDevice;
++class WVirtualPointerManagerV1;
+ WAYLIB_SERVER_END_NAMESPACE
+ 
+ class SessionSeatManager : public SessionComponent
+@@ -38,8 +40,10 @@ private:
+ 
+ private:
+     WAYLIB_SERVER_NAMESPACE::WPointerGesturesV1 *m_pointerGestures = nullptr;
++    WAYLIB_SERVER_NAMESPACE::WVirtualPointerManagerV1 *m_virtualPointerManager = nullptr;
+     WAYLIB_SERVER_NAMESPACE::WInputMethodHelper::Protocols m_inputMethodProtocols;
+     QList<QPointer<WAYLIB_SERVER_NAMESPACE::WSeat>> m_seats;
++    QList<WAYLIB_SERVER_NAMESPACE::WInputDevice *> m_virtualPointers;
+     QPointer<WAYLIB_SERVER_NAMESPACE::WSeat> m_fallback;
+     QMap<WAYLIB_SERVER_NAMESPACE::WSeat *, WAYLIB_SERVER_NAMESPACE::WInputMethodHelper *> m_helpers;
+     IMCandidatePanelManager *m_candidatePanels = nullptr;
+diff --git a/waylib/src/server/CMakeLists.txt b/waylib/src/server/CMakeLists.txt
+index 02d8904..e883b99 100644
+--- a/waylib/src/server/CMakeLists.txt
++++ b/waylib/src/server/CMakeLists.txt
+@@ -207,6 +207,7 @@ set(SOURCES
+     protocols/private/wtextinputv2.cpp
+     protocols/private/wtextinputv3.cpp
+     protocols/private/wvirtualkeyboardv1.cpp
++    protocols/private/wvirtualpointerv1.cpp
+     protocols/wcursorshapemanagerv1.cpp
+     protocols/wpointerconstraintsv1.cpp
+     protocols/wpointergesturesv1.cpp
+@@ -378,6 +379,7 @@ set(PRIVATE_HEADERS
+     protocols/private/wtextinputv2_p.h
+     protocols/private/wtextinputv3_p.h
+     protocols/private/wvirtualkeyboardv1_p.h
++    protocols/private/wvirtualpointerv1_p.h
+     protocols/private/wsecuritycontextmanager_p.h
+ )
+ 
+@@ -540,6 +542,7 @@ if(TREELAND_INSTALL_DEV)
+         protocols/private/wtextinputv2_p.h
+         protocols/private/wtextinputv3_p.h
+         protocols/private/wvirtualkeyboardv1_p.h
++        protocols/private/wvirtualpointerv1_p.h
+         DESTINATION ${WAYLIB_INCLUDE_INSTALL_DIR}
+     )
+ 
+diff --git a/waylib/src/server/kernel/wcursor.cpp b/waylib/src/server/kernel/wcursor.cpp
+index ca3dc3c..9e3bb7e 100644
+--- a/waylib/src/server/kernel/wcursor.cpp
++++ b/waylib/src/server/kernel/wcursor.cpp
+@@ -687,8 +687,9 @@ void WCursor::detachInputDevice(WInputDevice *device)
+ 
+     qCDebug(lcWlCursor) << "Detaching input device" << device->qtDevice()->name() 
+                          << "from cursor";
++    // Nothing maps individual devices to outputs, so no explicit unmap is
++    // needed (and wlr_cursor_map_input_to_output() warns after detach).
+     wlr_cursor_detach_input_device(d->handle(), device->handle());
+-    wlr_cursor_map_input_to_output(d->handle(), device->handle(), nullptr);
+ 
+     if (d->eventWindow && device->seat()) {
+         Q_ASSERT(d->seat);
+diff --git a/waylib/src/server/kernel/wlr_all.h b/waylib/src/server/kernel/wlr_all.h
+index 8715c29..9e563fa 100644
+--- a/waylib/src/server/kernel/wlr_all.h
++++ b/waylib/src/server/kernel/wlr_all.h
+@@ -123,6 +123,7 @@ extern "C" {
+ #include <wlr/types/wlr_touch.h>
+ #include <wlr/types/wlr_viewporter.h>
+ #include <wlr/types/wlr_virtual_keyboard_v1.h>
++#include <wlr/types/wlr_virtual_pointer_v1.h>
+ #include <wlr/types/wlr_xdg_foreign_v1.h>
+ #include <wlr/types/wlr_xdg_foreign_v2.h>
+ #include <wlr/types/wlr_xcursor_manager.h>
+diff --git a/waylib/src/server/protocols/private/wvirtualpointerv1.cpp b/waylib/src/server/protocols/private/wvirtualpointerv1.cpp
+new file mode 100644
+index 0000000..418b6e0
+--- /dev/null
++++ b/waylib/src/server/protocols/private/wvirtualpointerv1.cpp
+@@ -0,0 +1,64 @@
++// Copyright (C) 2026 UnionTech Software Technology Co., Ltd.
++// SPDX-License-Identifier: Apache-2.0 OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#include "wvirtualpointerv1_p.h"
++#include "private/wglobal_p.h"
++#include "wscoplistener.h"
++#include "wayliblogging.h"
++
++#include <wlr_all.h>
++
++WAYLIB_SERVER_BEGIN_NAMESPACE
++
++class Q_DECL_HIDDEN WVirtualPointerManagerV1Private : public WObjectPrivate
++{
++    W_DECLARE_PUBLIC(WVirtualPointerManagerV1)
++public:
++    explicit WVirtualPointerManagerV1Private(WVirtualPointerManagerV1 *qq)
++        : WObjectPrivate(qq)
++    { }
++};
++
++WVirtualPointerManagerV1::WVirtualPointerManagerV1([[maybe_unused]] QObject *parent)
++    : WObject(*new WVirtualPointerManagerV1Private(this))
++{}
++
++QByteArrayView WVirtualPointerManagerV1::interfaceName() const
++{
++    return "zwlr_virtual_pointer_manager_v1";
++}
++
++wlr_virtual_pointer_manager_v1 *WVirtualPointerManagerV1::handle() const
++{
++    return reinterpret_cast<wlr_virtual_pointer_manager_v1*>(m_handle);
++}
++
++void WVirtualPointerManagerV1::create(WServer *server)
++{
++    auto manager = wlr_virtual_pointer_manager_v1_create(server->handle());
++    Q_ASSERT(manager);
++    m_handle = manager;
++    listeners()->add(&manager->events.new_virtual_pointer, this,
++                     [this] (wlr_virtual_pointer_v1_new_pointer_event *event) {
++        Q_EMIT newVirtualPointer(event->new_pointer,
++                                 event->suggested_seat,
++                                 event->suggested_output);
++    });
++}
++
++void WVirtualPointerManagerV1::destroy([[maybe_unused]] WServer *server)
++{
++    if (ownsSocket() && m_handle)
++        wlr_virtual_pointer_manager_v1_destroy(nativeInterface<wlr_virtual_pointer_manager_v1>(), false);
++
++    m_handle = nullptr;
++}
++
++wl_global *WVirtualPointerManagerV1::global() const
++{
++    if (!m_handle)
++        return nullptr;
++    return reinterpret_cast<wlr_virtual_pointer_manager_v1*>(m_handle)->global;
++}
++
++WAYLIB_SERVER_END_NAMESPACE
+diff --git a/waylib/src/server/protocols/private/wvirtualpointerv1_p.h b/waylib/src/server/protocols/private/wvirtualpointerv1_p.h
+new file mode 100644
+index 0000000..80973e7
+--- /dev/null
++++ b/waylib/src/server/protocols/private/wvirtualpointerv1_p.h
+@@ -0,0 +1,38 @@
++// Copyright (C) 2026 UnionTech Software Technology Co., Ltd.
++// SPDX-License-Identifier: Apache-2.0 OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#pragma once
++
++#include <wlr_fwd.h>
++#include <wglobal.h>
++#include <wserver.h>
++
++struct wlr_virtual_pointer_manager_v1;
++struct wlr_virtual_pointer_v1;
++
++WAYLIB_SERVER_BEGIN_NAMESPACE
++class WVirtualPointerManagerV1Private;
++class WAYLIB_SERVER_EXPORT WVirtualPointerManagerV1 : public QObject, public WObject, public WServerInterface
++{
++    Q_OBJECT
++    W_DECLARE_PRIVATE(WVirtualPointerManagerV1)
++public:
++    explicit WVirtualPointerManagerV1(QObject *parent = nullptr);
++
++    QByteArrayView interfaceName() const override;
++    wlr_virtual_pointer_manager_v1 *handle() const;
++
++Q_SIGNALS:
++    // The suggested seat/output are only valid for the duration of the
++    // wlr_virtual_pointer_v1_new_pointer_event, so they are copied here
++    // instead of being read later from the virtual pointer object.
++    void newVirtualPointer(wlr_virtual_pointer_v1 *virtualPointer,
++                           wlr_seat *suggestedSeat,
++                           wlr_output *suggestedOutput);
++
++private:
++    void create(WServer *server) override;
++    void destroy(WServer *server) override;
++    wl_global *global() const override;
++};
++WAYLIB_SERVER_END_NAMESPACE
+-- 
+2.50.1
+

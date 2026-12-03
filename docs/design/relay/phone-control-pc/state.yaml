@@ -359,7 +359,8 @@ archive:
     log: docs/design/relay/phone-control-pc/log.md
     report_html: docs/design/relay/phone-control-pc/report/手机控制PC-技术调研报告.html
     report_md: docs/design/relay/phone-control-pc/report/手机控制PC-技术调研报告.md
-    treeland_fork: "/home/uzero/work/repo/treeland branch feature/phone-control-virtual-pointer @ cb0c0b4"
+    treeland_fork: "/home/uzero/work/repo/treeland branch feature/phone-control-virtual-pointer @ cb0c0b4 (base 17925e8, treeland 0.12.2)"
+    treeland_patch: "docs/design/relay/phone-control-pc/patches/0001-feat-expose-virtual-pointer-protocol-for-phone-control.patch (sha256 de7bec5b..., 7 files +156/-1; ddm/dde-wlroots/protocols unpatched)"
     app_binary: "/home/uzero/work/fork/dde-coop/build-wayland/src/apps/dde-cooperation/dde-cooperation"
   known_issues:
     - "system /usr/bin/dde-cooperation remains 1.5.5; package the Wayland-enabled build"

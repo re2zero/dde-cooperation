@@ -496,3 +496,15 @@
 - 本线归档：X11（B1–B7）与 Treeland 0.12.2 原生 Wayland（W0–W5）全部完成；
   发布包、虚拟指针安全 gate、真机 1440p/H.264/30 min soak 转为 post-release 跟踪
   （见 `state.yaml` 的 `archive` 段）。
+
+## 2026-12-03 — treeland 补丁归档
+
+- treeland 侧只修改 treeland 仓库（含内嵌 `waylib/`）：commit `cb0c0b4`，
+  7 个文件 +156 / −1；ddm 0.5.0、dde-wlroots 0.20.2、treeland-protocols 0.9.1
+  均为上游源码，未打补丁。
+- 补丁已用 `git format-patch` 导出并纳入本仓库 `patches/`（基线 `17925e8`，
+  SHA-256 `de7bec5b…`）；README 记录应用/构建/验证与安全边界。
+- Android 未因 Wayland 改动：`android/` 在 Wayland 提交范围内零改动；分支内
+  Android 提交 `69fbf07b` 属于更早的 IME/放大镜需求。
+- 报告文档（`~/work/报告/手机控制PC-调研/report/手机控制PC-技术调研报告.md`）
+  已补充 §3.4/§4.5 Wayland 实现与真机结果，并更新测试数、五性与结论。
