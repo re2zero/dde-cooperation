@@ -81,6 +81,25 @@
     </message>
 </context>
 <context>
+    <name>cooperation_core::control::PhoneControlManager</name>
+    <message>
+        <location filename="../../src/lib/cooperation/core/net/control/phonecontrolmanager.cpp" line="685"/>
+        <source>Phone control</source>
+        <translation>手机控制</translation>
+    </message>
+    <message>
+        <location filename="../../src/lib/cooperation/core/net/control/phonecontrolmanager.cpp" line="687"/>
+        <source>“%1” is controlling this computer.&#10;Keyboard and mouse input is shared.</source>
+        <translation>“%1”正在控制本机。&#10;键盘和鼠标输入已共享。</translation>
+    </message>
+    <message>
+        <location filename="../../src/lib/cooperation/core/net/control/phonecontrolmanager.cpp" line="686"/>
+        <source>Disconnect</source>
+        <comment>button</comment>
+        <translation>断开连接</translation>
+    </message>
+</context>
+<context>
     <name>cooperation_core::CooperationSearchEdit</name>
     <message>
         <location filename="../../src/lib/cooperation/core/gui/win/cooperationsearchedit.cpp" line="34"/>

@@ -5,7 +5,11 @@
 #include "phonecontrolmanager.h"
 
 #include "controlconfirmdialog.h"
+#ifdef __linux__
+#include "net/linux/noticeutil.h"
+#else
 #include "controlstatuswindow.h"
+#endif
 #include "freerdpshadowserver.h"
 
 #include "common/log.h"
@@ -13,12 +17,15 @@
 #include "global_defines.h"
 #include "net/networkutil.h"
 
+#include <QApplication>
 #include <QDateTime>
 #include <QGuiApplication>
 #include <QRandomGenerator>
 #include <QScreen>
 #include <QStandardPaths>
+#include <QStringList>
 #include <QTimer>
+#include <QVariantMap>
 #include <QtMath>
 
 #include <cstring>
@@ -49,6 +56,13 @@ QString randomHex(int bytes)
 PhoneControlManager::PhoneControlManager(QObject *parent)
     : QObject(parent)
 {
+#ifdef __linux__
+    notice_ = new NoticeUtil(this);
+    connect(notice_, &NoticeUtil::ActionInvoked, this, [this](const QString &action) {
+        if (action == QStringLiteral("disconnect"))
+            requestLocalStop();
+    });
+#endif
 }
 
 PhoneControlManager::~PhoneControlManager()
@@ -264,7 +278,10 @@ void PhoneControlManager::showConfirm()
         return;
     }
 
-    confirmDialog_ = new ControlConfirmDialog(deviceName_);
+    // Parent the dialog to the application window so Wayland compositors
+    // (Treeland included) place the transient dialog over it instead of
+    // leaving it at a compositor-chosen position.
+    confirmDialog_ = new ControlConfirmDialog(deviceName_, QApplication::activeWindow());
     connect(confirmDialog_, &ControlConfirmDialog::accepted, this, [this] {
         startControl();
     });
@@ -662,6 +679,19 @@ void PhoneControlManager::requestLocalStop()
 
 void PhoneControlManager::showStatus()
 {
+#ifdef __linux__
+    if (!notice_)
+        notice_ = new NoticeUtil(this);
+    // Reconnecting can report the client again; keep one system notification
+    // for the control session instead of stacking bubbles.
+    notice_->closeNotification();
+    const QStringList actions { QStringLiteral("disconnect"), tr("Disconnect") };
+    notice_->notifyMessage(
+            tr("Phone control"),
+            tr("“%1” is controlling this computer.\nKeyboard and mouse input is shared.")
+                    .arg(deviceName_),
+            actions, QVariantMap(), 0);
+#else
     if (statusWindow_)
         return;
     statusWindow_ = new ControlStatusWindow(deviceName_);
@@ -669,17 +699,24 @@ void PhoneControlManager::showStatus()
             this, &PhoneControlManager::requestLocalStop);
     connect(statusWindow_, &QObject::destroyed, this, [this] { statusWindow_ = nullptr; });
     statusWindow_->show();
+#endif
     Q_EMIT statusWindowShowRequested(deviceName_);
 }
 
 void PhoneControlManager::closeStatus()
 {
+#ifdef __linux__
+    if (!notice_)
+        return;
+    notice_->closeNotification();
+#else
     if (!statusWindow_)
         return;
     auto *window = statusWindow_;
     statusWindow_ = nullptr;
     window->close();
     window->deleteLater();
+#endif
     Q_EMIT statusWindowCloseRequested();
 }
 

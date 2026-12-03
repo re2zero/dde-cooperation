@@ -5,44 +5,33 @@
 #include "controlconfirmdialog.h"
 
 #include <QCloseEvent>
-#include <QHBoxLayout>
-#include <QLabel>
-#include <QPushButton>
+#include <QIcon>
+#include <QShowEvent>
 #include <QTimer>
-#include <QVBoxLayout>
 
 namespace cooperation_core {
 namespace control {
 
 ControlConfirmDialog::ControlConfirmDialog(const QString &deviceName, QWidget *parent)
-    : QDialog(parent)
+    : CooperationDialog(parent)
 {
     setWindowTitle(tr("Phone control request"));
     setWindowFlag(Qt::WindowStaysOnTopHint, true);
     setModal(false);
-    setMinimumWidth(360);
+    setIcon(QIcon::fromTheme("dde-cooperation"));
+    setMessage(tr("“%1” requests to control this computer. Allow keyboard and mouse control?")
+                       .arg(deviceName));
+    setWordWrapMessage(true);
 
-    messageLabel = new QLabel(
-            tr("“%1” requests to control this computer. Allow keyboard and mouse control?")
-                    .arg(deviceName),
-            this);
-    messageLabel->setWordWrap(true);
+    // Keep the same DDialog presentation as the screen-casting confirmation:
+    // a normal cancel action and a recommended allow action.
+    addButton(tr("Reject"), false, CooperationDialog::ButtonNormal);
+    addButton(tr("Allow"), true, CooperationDialog::ButtonRecommend);
+    setOnButtonClickedClose(false);
 
-    rejectButton = new QPushButton(tr("Reject"), this);
-    acceptButton = new QPushButton(tr("Allow"), this);
-    acceptButton->setDefault(true);
-
-    auto *buttonLayout = new QHBoxLayout;
-    buttonLayout->addStretch();
-    buttonLayout->addWidget(rejectButton);
-    buttonLayout->addWidget(acceptButton);
-
-    auto *layout = new QVBoxLayout(this);
-    layout->addWidget(messageLabel);
-    layout->addLayout(buttonLayout);
-
-    connect(rejectButton, &QPushButton::clicked, this, [this] { finish(false); });
-    connect(acceptButton, &QPushButton::clicked, this, [this] { finish(true); });
+    connect(this, &CooperationDialog::buttonClicked, this, [this](int index, const QString &) {
+        finish(index == 1);
+    });
 
     timeoutTimer = new QTimer(this);
     timeoutTimer->setSingleShot(true);
@@ -50,9 +39,14 @@ ControlConfirmDialog::ControlConfirmDialog(const QString &deviceName, QWidget *p
         if (finished)
             return;
         finished = true;
-        close();
+        timeoutTimer->stop();
+        // Close without emitting accepted/rejected; the state machine maps the
+        // timeout to CONTROL_TIMEOUT.
+        done(0);
         Q_EMIT timedOut();
     });
+
+    adjustSize();
 }
 
 ControlConfirmDialog::~ControlConfirmDialog() = default;
@@ -62,17 +56,37 @@ void ControlConfirmDialog::startTimeout(int milliseconds)
     timeoutTimer->start(milliseconds);
 }
 
-void ControlConfirmDialog::finish(bool accept)
+void ControlConfirmDialog::showEvent(QShowEvent *event)
+{
+    CooperationDialog::showEvent(event);
+    if (centered)
+        return;
+    centered = true;
+
+    // Center over the application window. A parent is required for Wayland:
+    // the compositor places a transient dialog relative to its parent, while
+    // an unparented top-level may land anywhere on the output. The explicit
+    // move covers X11, where the final size is only known after the first
+    // layout.
+    QWidget *parent = parentWidget();
+    if (!parent)
+        return;
+    const QRect parentRect = parent->frameGeometry();
+    const QSize dialogSize = frameGeometry().size();
+    move(parentRect.x() + (parentRect.width() - dialogSize.width()) / 2,
+         parentRect.y() + (parentRect.height() - dialogSize.height()) / 2);
+}
+
+void ControlConfirmDialog::finish(bool accepted)
 {
     if (finished)
         return;
     finished = true;
     timeoutTimer->stop();
-    close();
-    if (accept)
-        Q_EMIT accepted();
+    if (accepted)
+        QDialog::accept();
     else
-        Q_EMIT rejected();
+        QDialog::reject();
 }
 
 void ControlConfirmDialog::closeEvent(QCloseEvent *event)
@@ -80,9 +94,8 @@ void ControlConfirmDialog::closeEvent(QCloseEvent *event)
     if (!finished) {
         finished = true;
         timeoutTimer->stop();
-        Q_EMIT rejected();
     }
-    QDialog::closeEvent(event);
+    CooperationDialog::closeEvent(event);
 }
 
 }   // namespace control

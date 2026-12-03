@@ -464,3 +464,25 @@
 - 仍未完成：207 切回、30 min soak、重连、`Phone control / Disconnect` 状态窗口
   在真实 Treeland 下未映射（AT-SPI 存在但不可见）、虚拟指针安全 gate、打包。
   物理输出只有 1920x1080，1440p 只能 headless 补测。
+
+## 2026-12-03 — W5 UI 调整：投屏同款确认框 + 系统通知
+
+- 控制请求确认框：`ControlConfirmDialog` 改为继承 `CooperationDialog`（DTK DDialog），
+  与投屏确认使用同一套图标、标题/正文、Reject/Allow 按钮与活动窗口居中方式；
+  保留 60 s 超时和非阻塞状态机语义（`setOnButtonClickedClose(false)` + 显式 finish）。
+- 被控状态：Linux 下不再创建 `ControlStatusWindow`，改由 `NoticeUtil` 发送
+  `org.freedesktop.Notifications` 系统通知，标题“手机控制”，正文说明设备正在控制本机，
+  并带“断开连接”动作；动作触发 `PhoneControlManager::requestLocalStop()`，走 207 流程。
+  非 Linux 保留原状态窗口作为回退。
+- 新增回归：`PhoneControlManagerTest.StatusNotificationDisconnectActionStopsControl`
+  验证通知动作会停止控制并发送 207。
+- 全量 `coop_tests`：**637 项 628 通过 / 9 跳过 / 0 失败**。
+- 真机复核：确认框样式与系统通知均正常；但首次出现位置不在应用窗口中间。
+  根因是对话框未设置父窗口，Wayland 合成器自行放置，且构造期用 `adjustSize()`
+  之前的尺寸计算居中偏移。
+- 修复：`showConfirm()` 把 `QApplication::activeWindow()` 作为父窗口传入，
+  `ControlConfirmDialog::showEvent()` 在首次显示、布局完成后用
+  `frameGeometry()` 在父窗口内居中；Wayland 下由合成器按 transient parent 放置，
+  X11 下由显式 move 覆盖。
+- 重新编译并重启真实会话中的应用，用户复测确认：**对话框居中、样式与投屏一致、
+  系统通知正常**。

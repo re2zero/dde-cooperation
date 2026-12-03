@@ -5,18 +5,19 @@
 #ifndef CONTROL_CONFIRM_DIALOG_H
 #define CONTROL_CONFIRM_DIALOG_H
 
-#include <QDialog>
+#include "global_defines.h"
 
-class QLabel;
-class QPushButton;
+class QCloseEvent;
+class QShowEvent;
 class QTimer;
 
 namespace cooperation_core {
 namespace control {
 
-// Non-blocking confirmation with a 60 s timeout. The state machine owns the
+// Non-blocking DDialog confirmation with a 60 s timeout. Uses the same
+// DDialog look as the screen-casting confirmation; the state machine owns the
 // dialog lifetime and closes it when the phone cancels or the session drops.
-class ControlConfirmDialog : public QDialog
+class ControlConfirmDialog : public CooperationDialog
 {
     Q_OBJECT
 public:
@@ -26,21 +27,18 @@ public:
     void startTimeout(int milliseconds);
 
 Q_SIGNALS:
-    void accepted();
-    void rejected();
     void timedOut();
 
 protected:
+    void showEvent(QShowEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
 
 private:
     void finish(bool accepted);
 
-    QLabel *messageLabel { nullptr };
-    QPushButton *rejectButton { nullptr };
-    QPushButton *acceptButton { nullptr };
     QTimer *timeoutTimer { nullptr };
     bool finished { false };
+    bool centered { false };
 };
 
 }   // namespace control

@@ -276,11 +276,13 @@ FreeRDP 侧不改本体：`shadow_subsystem_set_entry(pfnShadowSubsystemEntry)`�
 - 能力探测：headless treeland 0.12.2 上 `backendAvailable()` 为 `true`；系统 treeland 0.11 headless（无 seat）上为 `false "wl_seat missing"`，证明缺少输入能力时 App 会在 205 阶段拒绝（准确文案需有 seat 的真实 0.11 会话复验）。
 - 真实会话（2026-12-03）：DDM 启动原生 Treeland session 5（wayland/Treeland，tty2，1920x1080）。真机手机 205→206 成功（`error=0`、`rdp`、1920x1080@30），FreeRDP 客户端激活，桌面变化时隧道帧字节增长。
 - 真机输入问题与修复：手机鼠标始终在屏幕顶部左右移动。gdb 跟踪确认 `onMouse y=561 → postMouse y=561 → sendMouse y=0`；根因是 `WaylandInput::postMouse()`/`postExtended()` 把 y 写入 `Event.dx`，`dispatch()` 读取 `Event.dy`。修复后新增 `WaylandInputTest` 4 个回归用例（4/4 通过），重建并在真实会话重启后用户确认点击与键盘输入正常。
-- 未完成：207 切回、30 min soak、重连、虚拟指针安全 gate、打包。另发现 `Phone control / Disconnect` 状态窗口在真实 Treeland 下未映射（AT-SPI 存在但不可见）。物理输出仅 1920x1080，1440p 只能 headless 补测。
+- UI 真机复核：确认框样式与系统通知正常，但首次位置不在应用窗口中间。根因是对话框没有父窗口（Wayland 合成器自行放置）且构造期用 `adjustSize()` 之前的尺寸算居中偏移。修复：`showConfirm()` 传入 `QApplication::activeWindow()` 作为父窗口，`ControlConfirmDialog::showEvent()` 在首次布局完成后用 `frameGeometry()` 居中；用户复测确认对话框居中、样式与投屏一致、通知正常。
+- 测试：全量 `coop_tests` **637 项 628 通过 / 9 跳过 / 0 失败**；新增通知动作回归 `StatusNotificationDisconnectActionStopsControl`。
+- 未完成：207 切回、30 min soak、重连、虚拟指针安全 gate、打包。物理输出仅 1920x1080，1440p 只能 headless 补测。
 - .deb 已由用户系统安装（2026-12-03）：treeland 0.12.2、treeland-data 0.12.2、treeland-protocols 0.9.1、treeland-wallpaper-factory 0.12.2、treeland-wayland-session 0.12.2、dde-wlroots-dev 0.20.2.1、ddm/libddm 0.5.0。当前 DDM active、LightDM inactive；回滚包保留在 `~/work/fork/rollback/`。
 - 真实会话切换（用户手动，agent 不执行）：本次由用户通过 DDM 切到原生 Treeland；LightDM 的 **Treeland User** 入口仍可作手动回退（`treeland.desktop` 为 Hidden，weston 不用）。登录后检查 `XDG_SESSION_TYPE=wayland`、`WAYLAND_DISPLAY=treeland.socket`、`XDG_CURRENT_DESKTOP=Treeland`。
 - **系统二进制注意**：`/usr/bin/dde-cooperation` 仍是旧包 1.5.5，无 Wayland 后端；真实会话中运行的是 `~/work/fork/dde-coop/build-wayland/src/apps/dde-cooperation/dde-cooperation`（已确认含 screencopy/virtual-pointer 符号且 RUNPATH 指向 build-wayland 的 core），后续需打包替换。
-- 下一步：完成 207 切回、30 min soak、重连、状态窗口可见性、安全 gate 与打包/回滚验证。
+- 下一步：完成 207 切回、30 min soak、重连、安全 gate 与打包/回滚验证。
 
 ## 14. 参考
 

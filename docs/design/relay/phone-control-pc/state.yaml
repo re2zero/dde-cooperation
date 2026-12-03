@@ -110,20 +110,22 @@ wayland_treeland:
         - "real-phone frame delivery confirmed: tunnel bytes grew when the desktop changed"
         - "real-phone mouse/keyboard now work after fixing the Wayland input y-coordinate bug"
         - "root cause: WaylandInput::postMouse/postExtended stored y in the event dx field while dispatch read dy, so every RDP mouse event injected y=0"
-        - "fix + regression tests: WaylandInputTest 4/4 pass (mouse, extended, relative, max coordinate); full coop_tests 636: 627 passed, 9 skipped, 0 failed"
+        - "fix + regression tests: WaylandInputTest 4/4 pass (mouse, extended, relative, max coordinate); full coop_tests 637: 628 passed, 9 skipped, 0 failed"
         - "rebuilt build-wayland and relaunched the app in the live Treeland session; user confirmed click and keyboard input OK"
-        - "known issue: the 'Phone control / Disconnect' status window exists in AT-SPI but is not mapped, so the local stop/notification UI is missing"
-      blocker: "remaining W5: 207 switch-back, 30 min soak, reconnect, status-window visibility, security gate, packaging; 1440p can only be supplemented headlessly because the physical output is 1920x1080"
+        - "control request confirmation now inherits CooperationDialog (DTK DDialog) with the same icon/message/Reject-Allow layout as screen casting"
+        - "dialog is parented to the application window and centers in showEvent with the final frame geometry; real-phone check confirmed the centered DDialog style and the system notification"
+        - "Linux status window replaced by an org.freedesktop.Notifications system notification with a Disconnect action; action is wired to requestLocalStop/207"
+        - "PhoneControlManagerTest.StatusNotificationDisconnectActionStopsControl covers the notification action"
+      blocker: "remaining W5: 207 switch-back, 30 min soak, reconnect, security gate and packaging"
   known_issues:
     - "screencopy is the only implemented capture path; ext-image-copy-capture is bound but unused"
     - "single output, scale=1 assumption; cursor is not blended into captured frames, so the phone does not see the pointer itself"
-    - "the 'Phone control / Disconnect' status window is created but not mapped under the live Treeland session"
     - "no virtual-pointer security gate yet"
     - "system /usr/bin/dde-cooperation remains package 1.5.5 and lacks the Wayland backend; W5 currently runs the build-wayland binary"
     - "30 min soak / reconnect / packaging still pending; 1440p is headless-only on this hardware"
     - "non-BMP text (emoji) is not covered: RDP unicode events are uint16 and the Android JNI path truncates codepoints"
   next_actions:
-    - "W5: verify 207 switch-back, run 30 min soak and reconnect, fix the hidden status window, add the virtual-pointer security gate, and package the Wayland-enabled app"
+    - "W5: run 207 switch-back, 30 min soak, reconnect, security gate and packaging"
     - "replace or package the Wayland-enabled dde-cooperation so the system binary is not the old 1.5.5"
 
 batons:

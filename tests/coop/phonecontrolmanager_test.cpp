@@ -7,6 +7,9 @@
 #include "lib/cooperation/core/net/helper/phonehelper.h"
 #include "lib/cooperation/core/global_defines.h"
 #include "configs/settings/configmanager.h"
+#ifdef __linux__
+#include "lib/cooperation/core/net/linux/noticeutil.h"
+#endif
 
 #include <gtest/gtest.h>
 #include <QDateTime>
@@ -264,6 +267,23 @@ TEST_F(PhoneControlManagerTest, LocalStopFromControllingResetsState)
     ASSERT_EQ(spy.count(), 1);
     EXPECT_EQ(spy.takeFirst().at(1).toInt(), APPLY_CONTROL_STOP);
 }
+
+#ifdef __linux__
+TEST_F(PhoneControlManagerTest, StatusNotificationDisconnectActionStopsControl)
+{
+    manager->state_ = PhoneControlManager::State::Controlling;
+    manager->controlId_ = QString::fromLatin1(kId);
+    manager->peerIp_ = QStringLiteral("192.168.1.23");
+    ASSERT_NE(manager->notice_, nullptr);
+    QSignalSpy spy(manager, &PhoneControlManager::sendMessage);
+
+    manager->notice_->ActionInvoked(QStringLiteral("disconnect"));
+
+    EXPECT_EQ(manager->state_, PhoneControlManager::State::Idle);
+    ASSERT_EQ(spy.count(), 1);
+    EXPECT_EQ(spy.takeFirst().at(1).toInt(), APPLY_CONTROL_STOP);
+}
+#endif
 
 TEST_F(PhoneControlManagerTest, ProjectionRequestImmediateWhenIdle)
 {

@@ -17,11 +17,17 @@
 class QTimer;
 
 namespace cooperation_core {
+#ifdef __linux__
+class NoticeUtil;
+#endif
+
 namespace control {
 
 class RemoteControlServer;
 class ControlConfirmDialog;
+#ifndef __linux__
 class ControlStatusWindow;
+#endif
 
 // PC-side state machine for 205-208. Lives on the main thread; the session
 // worker only validates the JSON envelope and queues the message here.
@@ -123,7 +129,11 @@ private:
 
     RemoteControlServer *server_ { nullptr };
     ControlConfirmDialog *confirmDialog_ { nullptr };
+#ifdef __linux__
+    NoticeUtil *notice_ { nullptr };
+#else
     ControlStatusWindow *statusWindow_ { nullptr };
+#endif
     QTimer *confirmTimer_ { nullptr };
     QTimer *clientTimer_ { nullptr };
     QTimer *reconnectTimer_ { nullptr };
