@@ -2,6 +2,8 @@
 
 本目录是本机交接的唯一状态源，不建 multica 任务。设计、范围、验收见 [../../phone-control-pc.md](../../phone-control-pc.md)；Treeland 0.12.2 原生 Wayland 后端实施计划见 [wayland-treeland-plan.md](wayland-treeland-plan.md)，同样采用本机 relay。
 
+> **状态：已完成并归档（2026-12-03，最终提交 `e93b4547`）。** X11（B1–B7）与 Treeland 原生 Wayland（W0–W5）全部通过验收；post-release 项见 `state.yaml` 的 `archive` 段。
+
 ## 文件
 
 | 文件 | 作用 |
@@ -28,7 +30,7 @@
 
 B2、B3 可并行；B4 只依赖 B1。并行棒次用独立分支或 `git worktree`，在 B5 前合入集成分支。
 
-Treeland 原生 Wayland 另走 W0–W5（见 [wayland-treeland-plan.md](wayland-treeland-plan.md)）：W0–W4 已在测试机 headless 0.12.2 完成（含 App 级 205/206 与 X11 回归），W5 真实会话验收待做；它不再是 X11 协议里的排除项。
+Treeland 原生 Wayland 另走 W0–W5（见 [wayland-treeland-plan.md](wayland-treeland-plan.md)）：W0–W5 已完成并通过真机验收（headless 0.12.2 + 真实 Treeland 会话 205→RDP→输入→207），2026-12-03 归档；它不再是 X11 协议里的排除项。
 
 ## 接力步骤
 

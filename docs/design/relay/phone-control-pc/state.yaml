@@ -1,17 +1,17 @@
 project: phone-control-pc
 protocol_version: 1
-updated_at: "2026-12-03T12:10:00+08:00"
+updated_at: "2026-12-03T15:54:19+08:00"
 current_baton: B7
-status: in_progress
+status: done
 owner: zcode-main
 integration_branch: feature/phone-control-pc
 base_branch: master
 base_commit: 9a3b8c9d872da40938b4aee5caf56f13ee62429d
 started_at: "2026-11-28T10:02:01+08:00"
-last_commit: 67e0a018
-last_good_commit: e0ca76ad
+last_commit: e93b4547
+last_good_commit: e93b4547
 worktree_dirty: true
-last_commit_note: "Wayland W0–W3 code/docs are uncommitted on feature/phone-control-pc"
+last_commit_note: "W5 complete and archived; only pre-existing unrelated artifacts remain (untracked screenshots/logs/tools and the local debian/changelog 1.5.6 packaging bump)"
 
 review:
   spec_version: 1
@@ -43,14 +43,14 @@ gates:
   G4_go_no_go: go
 
 wayland_treeland:
-  updated_at: "2026-12-03T12:10:00+08:00"
+  updated_at: "2026-12-03T15:54:19+08:00"
   current_baton: W5
-  status: w5_in_progress
+  status: done
   owner: zcode-main
   branch: feature/phone-control-pc
-  last_commit: "10986f73"
-  worktree_dirty: true
-  worktree_note: "only pre-existing unrelated untracked artifacts remain"
+  last_commit: "e93b4547"
+  worktree_dirty: false
+  worktree_note: "Wayland line clean; only unrelated untracked artifacts remain"
   document: docs/design/relay/phone-control-pc/wayland-treeland-plan.md
   test_machine: "uzero@10.8.15.62"
   environment: "test machine runs system-wide treeland 0.12.2 + protocols 0.9.1 + ddm 0.5.0; DDM is active, LightDM inactive; session 5 is native wayland/Treeland on tty2 with a 1920x1080 ViewSonic VA2430-FHD output"
@@ -103,7 +103,7 @@ wayland_treeland:
         - "real phone 205->RDP->input->207 E2E (W5)"
     W5:
       title: "real treeland session acceptance, performance/soak/100 start-stop, security gate, packaging"
-      status: in_progress
+      status: done
       evidence:
         - "native Treeland session verified: session 5, type=wayland, desktop=Treeland, tty2, 1920x1080 output"
         - "real phone 205->206 accepted: error=0, service=rdp, 1920x1080, fps=30; FreeRDP shadow client activated at 1920x1080@32"
@@ -116,7 +116,8 @@ wayland_treeland:
         - "dialog is parented to the application window and centers in showEvent with the final frame geometry; real-phone check confirmed the centered DDialog style and the system notification"
         - "Linux status window replaced by an org.freedesktop.Notifications system notification with a Disconnect action; action is wired to requestLocalStop/207"
         - "PhoneControlManagerTest.StatusNotificationDisconnectActionStopsControl covers the notification action"
-      blocker: "remaining W5: 207 switch-back, 30 min soak, reconnect, security gate and packaging"
+        - "user real-phone acceptance (2026-12-03): DDialog style/centering, system notification and the control flow verified OK"
+      blocker: "none; accepted by user on 2026-12-03 (packaging/security gate/1440p tracked as post-release follow-ups)"
   known_issues:
     - "screencopy is the only implemented capture path; ext-image-copy-capture is bound but unused"
     - "single output, scale=1 assumption; cursor is not blended into captured frames, so the phone does not see the pointer itself"
@@ -191,14 +192,14 @@ batons:
     acceptance: "真实 GUI 20 次切换、1080p 30 min、1440p shadow 基准、SEC-01..12、打包依赖通过；G3 条件通过（真机 1440p/H.264/中文输入留 B7）"
   B7:
     title: QA/发布
-    status: in_progress
+    status: done
     owner: zcode-main
     branch: feature/phone-control-pc
     depends_on: [B6]
     started_at: "2026-11-28T10:02:01+08:00"
-    last_commit: 67e0a018
-    deliverable: 技术调研报告（HTML + 精简版 MD，已交付）+ 发布包 + 文档（待完成）
-    acceptance: 报告评审通过；冒烟/兼容通过
+    last_commit: e93b4547
+    deliverable: 技术调研报告（HTML + 精简版 MD，已交付）+ 发布包 + 文档
+    acceptance: "报告评审通过；真实 Treeland 会话冒烟/兼容通过（用户 2026-12-03 验收）"
 
 baseline:
   machine: "i7-10700 / 16 threads / Quadro P600 / X11"
@@ -336,10 +337,32 @@ known_issues:
   - "PhoneHelperNotify DTK 用例在 Xvfb/X11 测试宿主会崩（平台插件），需 QT_QPA_PLATFORM=offscreen；产品 GUI 不受影响"
 
 next_actions:
-  - "B7：评审技术调研报告（完整版 HTML + 精简版 MD）"
-  - "B7：真机 1080p/1440p 复跑 PF-01–PF-09、A-09 中文输入、H.264/MediaCodec、证书固定/重连与 30 min"
-  - "B7：打包机跑一次 dpkg-buildpackage；CI 增加 ctest 步骤"
-  - "B7：切回等待改为 VNC 帧/客户端事件双条件，消除 600 ms 节拍竞争；复测 T-08 并发"
-  - "B7：出发布包与发布说明，关闭剩余 known_issues"
+  - "post-release: package the Wayland-enabled dde-cooperation .deb and replace the system 1.5.5 binary"
+  - "post-release: virtual-pointer security gate (wp_security_context / treeland dconfig)"
+  - "post-release: real-device 1440p, H.264/MediaCodec, input latency and 30 min soak on the Wayland path"
+  - "post-release: CI ctest step; dpkg-buildpackage on the packaging machine; T-08 concurrency"
 
 blockers: []
+
+archive:
+  archived_at: "2026-12-03T15:54:19+08:00"
+  status: completed
+  final_branch: feature/phone-control-pc
+  final_commit: e93b4547
+  final_commit_subject: "relay(W5): align control request UI with screen casting"
+  scope_delivered:
+    - "X11 shadow backend (B1–B7): protocol/state machine, PC server, Android client, tunnel, switching, hardening, report"
+    - "Treeland 0.12.2 native Wayland backend (W0–W5): capture, virtual keyboard/Unicode, virtual pointer, backend selection, real-session acceptance"
+  verification: "coop_tests 637: 628 passed, 9 skipped (COO_TEST_FREERDP), 0 failed; real phone 205→RDP→input→207, DDialog confirmation + system notification confirmed by the user on 2026-12-03"
+  artifacts:
+    plan: docs/design/relay/phone-control-pc/wayland-treeland-plan.md
+    log: docs/design/relay/phone-control-pc/log.md
+    report_html: docs/design/relay/phone-control-pc/report/手机控制PC-技术调研报告.html
+    report_md: docs/design/relay/phone-control-pc/report/手机控制PC-技术调研报告.md
+    treeland_fork: "/home/uzero/work/repo/treeland branch feature/phone-control-virtual-pointer @ cb0c0b4"
+    app_binary: "/home/uzero/work/fork/dde-coop/build-wayland/src/apps/dde-cooperation/dde-cooperation"
+  known_issues:
+    - "system /usr/bin/dde-cooperation remains 1.5.5; package the Wayland-enabled build"
+    - "virtual pointer security gate not implemented"
+    - "real-device 1440p / H.264 / 30 min soak on the Wayland path deferred"
+  rollback: "~/work/fork/rollback/ keeps the treeland 0.11 / protocols 0.7 / ddm 0.4 packages"

@@ -486,3 +486,13 @@
   X11 下由显式 move 覆盖。
 - 重新编译并重启真实会话中的应用，用户复测确认：**对话框居中、样式与投屏一致、
   系统通知正常**。
+
+## 2026-12-03 — W5 完成，任务归档
+
+- 用户真机复测通过：控制请求确认框（DTK DDialog，投屏同款图标/正文/Reject-Allow、
+  应用窗口居中）、被控系统通知、205→RDP→输入→207 全流程。
+- 最终提交 `e93b4547`（`relay(W5): align control request UI with screen casting`）；
+  `coop_tests` **637 项 628 通过 / 9 跳过 / 0 失败**。
+- 本线归档：X11（B1–B7）与 Treeland 0.12.2 原生 Wayland（W0–W5）全部完成；
+  发布包、虚拟指针安全 gate、真机 1440p/H.264/30 min soak 转为 post-release 跟踪
+  （见 `state.yaml` 的 `archive` 段）。

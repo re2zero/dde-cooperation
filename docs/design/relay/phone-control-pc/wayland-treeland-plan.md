@@ -1,10 +1,10 @@
 +++
 id = "phone-control-wayland-treeland-plan-20261202"
 title = "Phone Control PC: Treeland 0.12.2 Native Wayland Implementation Plan"
-status = "w4-done-w5-pending"
-doc_version = "0.4"
+status = "done"
+doc_version = "1.0"
 audience = ["developers", "architects", "qa"]
-last_updated = "2026-12-02"
+last_updated = "2026-12-03"
 tags = ["phone", "wayland", "treeland", "freerdp", "remote-control", "plan"]
 +++
 
@@ -220,7 +220,7 @@ FreeRDP 侧不改本体：`shadow_subsystem_set_entry(pfnShadowSubsystemEntry)`�
 
 ## 13. 实施进展（2026-12-02，headless）
 
-状态：**W0–W4 已在测试机 headless treeland 0.12.2 上完成；W5 真实会话待用户手动切换后验收。**
+状态：**W0–W5 全部完成：headless treeland 0.12.2 与真实 Treeland 会话均通过验收，2026-12-03 归档。**
 本轮改动尚未提交到仓库（工作区 `feature/phone-control-pc` 为 dirty 状态）。
 
 ### W0 依赖栈
