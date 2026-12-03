@@ -27,7 +27,7 @@ tags = ["phone", "wayland", "treeland", "freerdp", "remote-control", "plan"]
 | 项 | 约定 |
 |---|---|
 | 测试环境 | 测试机 `uzero@10.8.15.62`（UOS V25），SSH 密钥登录；sudo 凭据由用户提供，**不写入仓库/文档** |
-| 源码方式 | 上游 0.12.2 栈 + **fork 源码**：在测试机 `~/work/fork/` 下维护工作副本；treeland 使用 fork 分支（建议 `uos/phone-control-wayland`），waylib 补丁落在 treeland 内嵌的 `waylib/`；ddm、dde-wlroots、treeland-protocols 尽量使用上游 tag，除非构建必须打补丁 |
+| 源码方式 | 上游 0.12.2 栈 + **fork 源码**：在测试机 `~/work/repo/treeland` 维护 treeland fork（分支 `feature/phone-control-virtual-pointer`），依赖源码在 `~/work/fork/`；treeland 补丁分支，waylib 补丁落在 treeland 内嵌的 `waylib/`；ddm、dde-wlroots、treeland-protocols 尽量使用上游 tag，除非构建必须打补丁 |
 | 构建产物 | 按 ddm → dde-wlroots → treeland-protocols → treeland 顺序构建；.deb 统一放 `~/work/fork/dist/`；安装前保留 0.11/0.7/0.4 回滚包 |
 | 安装方式 | `dpkg -i` 安装二进制包到系统（或 `cmake --install` 做临时验证，最终以 .deb 为准） |
 | 自动化环境 | 默认使用 **headless treeland**（`WLR_BACKENDS=headless` + 私有 `XDG_RUNTIME_DIR`/DBus），不碰 :0，不影响 AT |
@@ -225,7 +225,7 @@ FreeRDP 侧不改本体：`shadow_subsystem_set_entry(pfnShadowSubsystemEntry)`�
 
 ### W0 依赖栈
 
-- 测试机私有前缀：`~/work/fork/prefix`；源码：`~/work/fork/{treeland,dde-wlroots,dde-coop}`。
+- 测试机私有前缀：`~/work/fork/prefix`；源码：`~/work/repo/treeland`（fork，旧路径 `~/work/fork/treeland` 保留 symlink）、`~/work/fork/{dde-wlroots,dde-coop}`。
 - 已构建/安装：ddm 0.5.0、dde-wlroots 0.20.2.1、treeland-protocols 0.9.1、treeland 0.12.2（内嵌 waylib）。
 - 启动方式：`WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 QT_QUICK_BACKEND=software`，私有 `XDG_RUNTIME_DIR` + `dbus-run-session`，不触碰 :0。
 - headless 输出：`HEADLESS-1`，1280x720；已枚举 `zwlr_screencopy_manager_v1` v3、`ext_image_copy_capture_manager_v1`、`zwp_virtual_keyboard_manager_v1`、补丁后的 `zwlr_virtual_pointer_manager_v1` v2。
@@ -269,13 +269,14 @@ FreeRDP 侧不改本体：`shadow_subsystem_set_entry(pfnShadowSubsystemEntry)`�
 
 ### 产物与限制
 
-- 测试机：`~/work/fork/prefix`（treeland/waylib）、`~/work/fork/dde-coop/build-wayland`（dde-cooperation）、`~/tmp/treeland-0122/{harness,probe,shadow-config}`（验收 harness/探针）。
+- 测试机：`~/work/repo/treeland`（源码）、`~/work/fork/prefix`（treeland/waylib）、`~/work/fork/dde-coop/build-wayland`（dde-cooperation）、`~/tmp/treeland-0122/{harness,probe,shadow-config}`（验收 harness/探针）。
 - 生命周期：headless 下最终代码 `harness --cycles 100` 完成 **100/100** 次 start/stop，无失败；fds 22–23、threads 5–6，无持续泄漏。
 - X11 回归：同一 `FreeRdpShadowServer` 在 `DISPLAY=:99 QT_QPA_PLATFORM=xcb` 下仍走 X11 builtin subsystem；`xfreerdp3` 在 :98 收到 Xvfb 的 red root + xmessage 画面，`RDP client connected: "test"`。
 - 测试：`coop_tests` 632 项 **623 通过 / 9 跳过 / 0 失败**；跳过项为需要 `COO_TEST_FREERDP=1` 的真实 shadow 套件。在 `DISPLAY=:99` 下单独跑 `FreeRdpShadowServerTest.*` + `PhoneControlManagerTest.AcceptPathPublishesComplete206`，**9/9 通过**。
 - 能力探测：headless treeland 0.12.2 上 `backendAvailable()` 为 `true`；系统 treeland 0.11 headless（无 seat）上为 `false "wl_seat missing"`，证明缺少输入能力时 App 会在 205 阶段拒绝（准确文案需有 seat 的真实 0.11 会话复验）。
-- 未生成/未安装 .deb；未在真实 treeland 会话验证；未做 1080p/1440p 30min 性能/soak；虚拟指针安全 gate 未实现。
-- 下一步：W5 由用户手动切真实 treeland 会话后，做 205→RDP→键鼠→207 真机闭环、1080p/1440p、30min soak、重连、安全 gate、打包与回滚。
+- 未做真实 treeland 会话验证；未做 1080p/1440p 30min 性能/soak；虚拟指针安全 gate 未实现。
+- .deb 已构建并模拟安装通过：`~/work/fork/dist/treeland-0.12.2/`（treeland 0.12.2/data/wayland-session/wallpaper、treeland-protocols 0.9.1、dde-wlroots-dev 0.20.2.1、ddm/libddm 0.5.0）；**尚未系统安装**，系统仍是 treeland 0.11.0/protocols 0.7.0/ddm 0.4.0。安装需要 sudo 且会升级 6 个包，待用户确认。
+- 下一步：用户确认后系统安装 `~/work/fork/dist/treeland-0.12.2/` 的 deb（保留 `~/work/fork/rollback/` 的 0.11 回滚包），再手动切真实 treeland 会话，做 205→RDP→键鼠→207 真机闭环、1080p/1440p、30min soak、重连、安全 gate 与回滚验证。
 
 ## 14. 参考
 

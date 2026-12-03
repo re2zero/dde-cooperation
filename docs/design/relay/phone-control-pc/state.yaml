@@ -1,6 +1,6 @@
 project: phone-control-pc
 protocol_version: 1
-updated_at: "2026-12-03T00:55:00+08:00"
+updated_at: "2026-12-03T09:25:00+08:00"
 current_baton: B7
 status: in_progress
 owner: zcode-main
@@ -43,7 +43,7 @@ gates:
   G4_go_no_go: go
 
 wayland_treeland:
-  updated_at: "2026-12-03T00:55:00+08:00"
+  updated_at: "2026-12-03T09:25:00+08:00"
   current_baton: W5
   status: w4_done_w5_pending
   owner: zcode-main
@@ -58,8 +58,9 @@ wayland_treeland:
     treeland_prefix: "/home/uzero/work/fork/prefix"
     dde_build: "/home/uzero/work/fork/dde-coop/build-wayland"
     verification: "/home/uzero/tmp/treeland-0122/{harness,probe,shadow-config}"
-    treeland_patch: "/home/uzero/work/fork/treeland branch feature/phone-control-virtual-pointer @ cb0c0b4"
-    packages: "not built yet"
+    treeland_source: "/home/uzero/work/repo/treeland (symlink /home/uzero/work/fork/treeland)"
+    treeland_patch: "/home/uzero/work/repo/treeland branch feature/phone-control-virtual-pointer @ cb0c0b4"
+    packages: "/home/uzero/work/fork/dist/treeland-0.12.2 (built 2026-12-03; not system-installed)"
   batons:
     W0:
       title: "ddm 0.5 / dde-wlroots 0.20.2 / protocols 0.9.1 / treeland 0.12.2 private build + headless globals"
@@ -103,7 +104,7 @@ wayland_treeland:
       status: pending
       evidence:
         - "final headless lifecycle: 100/100 start/stop, fds 22-23, threads 5-6, no failure"
-      blocker: "requires user-approved manual switch to a real treeland session"
+      blocker: "requires system install of the 0.12.2 debs (sudo) and a user-approved manual switch to a real treeland session"
   known_issues:
     - "screencopy is the only implemented capture path; ext-image-copy-capture is bound but unused"
     - "single output, scale=1 assumption; cursor not blended into captured frame"

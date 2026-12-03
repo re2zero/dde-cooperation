@@ -402,3 +402,19 @@
 - 复测：修复后首连、重连截图均显示完整应用界面；`coop_tests` 632 项 623 通过/9 跳过/
   0 失败；Wayland `AcceptPathPublishesComplete206` 通过；X11 backend 9/9。
 - 提交记录：W4 主提交 `8dd6abe2`；边界修复提交 `10986f73`；treeland 虚拟指针补丁 `cb0c0b4`（fork 分支 `feature/phone-control-virtual-pointer`）。
+
+## 2026-12-03 — treeland 源码归位与 deb 构建
+
+- 源码：测试机 treeland fork 从 `~/work/fork/treeland` 移到 **`~/work/repo/treeland`**
+  （旧路径保留 symlink）；本地也克隆到 `/home/ut003403@uos/work/repo/treeland`，
+  分支 `feature/phone-control-virtual-pointer` @ `cb0c0b4`，并添加 upstream remote。
+- deb：在 `~/tmp` 用 `dpkg-buildpackage -b -us -uc -d` 构建，依赖私有前缀
+  `~/work/fork/prefix`；已产出并放到 `~/work/fork/dist/treeland-0.12.2/`：
+  treeland 0.12.2、treeland-data、treeland-wayland-session、treeland-wallpaper-factory、
+  treeland-protocols 0.9.1、dde-wlroots-dev 0.20.2.1、ddm/libddm 0.5.0，附 SHA256SUMS。
+- 安装模拟：`apt-get -s install` 将通过，计划升级 treeland/treeland-data/
+  treeland-protocols/treeland-wallpaper-factory，新装 treeland-wayland-session、
+  dde-wlroots-dev；**尚未执行系统安装**（无 passwordless sudo；系统当前仍为
+  treeland 0.11.0 / protocols 0.7.0 / ddm 0.4.0）。回滚包在 `~/work/fork/rollback/`。
+- 注意：deb 构建时 `dh_auto_test` 默认会跑 89 个 treeland 协议测试，已用
+  `DEB_BUILD_OPTIONS=nocheck` 关闭；构建产物未提交到产品仓库。
