@@ -303,7 +303,7 @@ void WaylandInput::postUnicode(uint16_t flags, uint16_t code)
 
 void WaylandInput::postMouse(uint16_t flags, uint16_t x, uint16_t y)
 {
-    post({ EventType::Mouse, flags, x, static_cast<int16_t>(y), 0 });
+    post({ EventType::Mouse, flags, x, 0, static_cast<int16_t>(y) });
 }
 
 void WaylandInput::postRelative(uint16_t flags, int16_t dx, int16_t dy)
@@ -313,7 +313,7 @@ void WaylandInput::postRelative(uint16_t flags, int16_t dx, int16_t dy)
 
 void WaylandInput::postExtended(uint16_t flags, uint16_t x, uint16_t y)
 {
-    post({ EventType::Extended, flags, x, static_cast<int16_t>(y), 0 });
+    post({ EventType::Extended, flags, x, 0, static_cast<int16_t>(y) });
 }
 
 void WaylandInput::dispatch()

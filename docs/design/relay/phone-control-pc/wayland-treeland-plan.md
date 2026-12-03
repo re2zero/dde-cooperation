@@ -274,9 +274,13 @@ FreeRDP 侧不改本体：`shadow_subsystem_set_entry(pfnShadowSubsystemEntry)`�
 - X11 回归：同一 `FreeRdpShadowServer` 在 `DISPLAY=:99 QT_QPA_PLATFORM=xcb` 下仍走 X11 builtin subsystem；`xfreerdp3` 在 :98 收到 Xvfb 的 red root + xmessage 画面，`RDP client connected: "test"`。
 - 测试：`coop_tests` 632 项 **623 通过 / 9 跳过 / 0 失败**；跳过项为需要 `COO_TEST_FREERDP=1` 的真实 shadow 套件。在 `DISPLAY=:99` 下单独跑 `FreeRdpShadowServerTest.*` + `PhoneControlManagerTest.AcceptPathPublishesComplete206`，**9/9 通过**。
 - 能力探测：headless treeland 0.12.2 上 `backendAvailable()` 为 `true`；系统 treeland 0.11 headless（无 seat）上为 `false "wl_seat missing"`，证明缺少输入能力时 App 会在 205 阶段拒绝（准确文案需有 seat 的真实 0.11 会话复验）。
-- 未做真实 treeland 会话验证；未做 1080p/1440p 30min 性能/soak；虚拟指针安全 gate 未实现。
-- .deb 已构建并模拟安装通过：`~/work/fork/dist/treeland-0.12.2/`（treeland 0.12.2/data/wayland-session/wallpaper、treeland-protocols 0.9.1、dde-wlroots-dev 0.20.2.1、ddm/libddm 0.5.0）；**尚未系统安装**，系统仍是 treeland 0.11.0/protocols 0.7.0/ddm 0.4.0。安装需要 sudo 且会升级 6 个包，待用户确认。
-- 下一步：用户确认后系统安装 `~/work/fork/dist/treeland-0.12.2/` 的 deb（保留 `~/work/fork/rollback/` 的 0.11 回滚包），再手动切真实 treeland 会话，做 205→RDP→键鼠→207 真机闭环、1080p/1440p、30min soak、重连、安全 gate 与回滚验证。
+- 真实会话（2026-12-03）：DDM 启动原生 Treeland session 5（wayland/Treeland，tty2，1920x1080）。真机手机 205→206 成功（`error=0`、`rdp`、1920x1080@30），FreeRDP 客户端激活，桌面变化时隧道帧字节增长。
+- 真机输入问题与修复：手机鼠标始终在屏幕顶部左右移动。gdb 跟踪确认 `onMouse y=561 → postMouse y=561 → sendMouse y=0`；根因是 `WaylandInput::postMouse()`/`postExtended()` 把 y 写入 `Event.dx`，`dispatch()` 读取 `Event.dy`。修复后新增 `WaylandInputTest` 4 个回归用例（4/4 通过），重建并在真实会话重启后用户确认点击与键盘输入正常。
+- 未完成：207 切回、30 min soak、重连、虚拟指针安全 gate、打包。另发现 `Phone control / Disconnect` 状态窗口在真实 Treeland 下未映射（AT-SPI 存在但不可见）。物理输出仅 1920x1080，1440p 只能 headless 补测。
+- .deb 已由用户系统安装（2026-12-03）：treeland 0.12.2、treeland-data 0.12.2、treeland-protocols 0.9.1、treeland-wallpaper-factory 0.12.2、treeland-wayland-session 0.12.2、dde-wlroots-dev 0.20.2.1、ddm/libddm 0.5.0。当前 DDM active、LightDM inactive；回滚包保留在 `~/work/fork/rollback/`。
+- 真实会话切换（用户手动，agent 不执行）：本次由用户通过 DDM 切到原生 Treeland；LightDM 的 **Treeland User** 入口仍可作手动回退（`treeland.desktop` 为 Hidden，weston 不用）。登录后检查 `XDG_SESSION_TYPE=wayland`、`WAYLAND_DISPLAY=treeland.socket`、`XDG_CURRENT_DESKTOP=Treeland`。
+- **系统二进制注意**：`/usr/bin/dde-cooperation` 仍是旧包 1.5.5，无 Wayland 后端；真实会话中运行的是 `~/work/fork/dde-coop/build-wayland/src/apps/dde-cooperation/dde-cooperation`（已确认含 screencopy/virtual-pointer 符号且 RUNPATH 指向 build-wayland 的 core），后续需打包替换。
+- 下一步：完成 207 切回、30 min soak、重连、状态窗口可见性、安全 gate 与打包/回滚验证。
 
 ## 14. 参考
 

@@ -1,6 +1,6 @@
 project: phone-control-pc
 protocol_version: 1
-updated_at: "2026-12-03T09:25:00+08:00"
+updated_at: "2026-12-03T12:10:00+08:00"
 current_baton: B7
 status: in_progress
 owner: zcode-main
@@ -43,9 +43,9 @@ gates:
   G4_go_no_go: go
 
 wayland_treeland:
-  updated_at: "2026-12-03T09:25:00+08:00"
+  updated_at: "2026-12-03T12:10:00+08:00"
   current_baton: W5
-  status: w4_done_w5_pending
+  status: w5_in_progress
   owner: zcode-main
   branch: feature/phone-control-pc
   last_commit: "10986f73"
@@ -53,14 +53,16 @@ wayland_treeland:
   worktree_note: "only pre-existing unrelated untracked artifacts remain"
   document: docs/design/relay/phone-control-pc/wayland-treeland-plan.md
   test_machine: "uzero@10.8.15.62"
-  environment: "headless treeland 0.12.2, private XDG_RUNTIME_DIR/DBus, 1280x720 HEADLESS-1; :0 untouched"
+  environment: "test machine runs system-wide treeland 0.12.2 + protocols 0.9.1 + ddm 0.5.0; DDM is active, LightDM inactive; session 5 is native wayland/Treeland on tty2 with a 1920x1080 ViewSonic VA2430-FHD output"
   artifacts:
     treeland_prefix: "/home/uzero/work/fork/prefix"
     dde_build: "/home/uzero/work/fork/dde-coop/build-wayland"
     verification: "/home/uzero/tmp/treeland-0122/{harness,probe,shadow-config}"
     treeland_source: "/home/uzero/work/repo/treeland (symlink /home/uzero/work/fork/treeland)"
     treeland_patch: "/home/uzero/work/repo/treeland branch feature/phone-control-virtual-pointer @ cb0c0b4"
-    packages: "/home/uzero/work/fork/dist/treeland-0.12.2 (built 2026-12-03; not system-installed)"
+    packages: "/home/uzero/work/fork/dist/treeland-0.12.2 (built 2026-12-03; installed system-wide by user on 2026-12-03)"
+    system_session: "DDM starts the native Treeland session (session 5, tty2); LightDM is inactive after the switch. The LightDM 'Treeland User' entry remains available for manual fallback; do not choose hidden treeland.desktop or Weston"
+    app_binary: "system /usr/bin/dde-cooperation is old 1.5.5 without Wayland backend; run /home/uzero/work/fork/dde-coop/build-wayland/src/apps/dde-cooperation/dde-cooperation (linked to build-wayland libcooperation-core, RUNPATH set)"
   batons:
     W0:
       title: "ddm 0.5 / dde-wlroots 0.20.2 / protocols 0.9.1 / treeland 0.12.2 private build + headless globals"
@@ -101,20 +103,28 @@ wayland_treeland:
         - "real phone 205->RDP->input->207 E2E (W5)"
     W5:
       title: "real treeland session acceptance, performance/soak/100 start-stop, security gate, packaging"
-      status: pending
+      status: in_progress
       evidence:
-        - "final headless lifecycle: 100/100 start/stop, fds 22-23, threads 5-6, no failure"
-      blocker: "requires system install of the 0.12.2 debs (sudo) and a user-approved manual switch to a real treeland session"
+        - "native Treeland session verified: session 5, type=wayland, desktop=Treeland, tty2, 1920x1080 output"
+        - "real phone 205->206 accepted: error=0, service=rdp, 1920x1080, fps=30; FreeRDP shadow client activated at 1920x1080@32"
+        - "real-phone frame delivery confirmed: tunnel bytes grew when the desktop changed"
+        - "real-phone mouse/keyboard now work after fixing the Wayland input y-coordinate bug"
+        - "root cause: WaylandInput::postMouse/postExtended stored y in the event dx field while dispatch read dy, so every RDP mouse event injected y=0"
+        - "fix + regression tests: WaylandInputTest 4/4 pass (mouse, extended, relative, max coordinate); full coop_tests 636: 627 passed, 9 skipped, 0 failed"
+        - "rebuilt build-wayland and relaunched the app in the live Treeland session; user confirmed click and keyboard input OK"
+        - "known issue: the 'Phone control / Disconnect' status window exists in AT-SPI but is not mapped, so the local stop/notification UI is missing"
+      blocker: "remaining W5: 207 switch-back, 30 min soak, reconnect, status-window visibility, security gate, packaging; 1440p can only be supplemented headlessly because the physical output is 1920x1080"
   known_issues:
     - "screencopy is the only implemented capture path; ext-image-copy-capture is bound but unused"
-    - "single output, scale=1 assumption; cursor not blended into captured frame"
-    - "xfreerdp3 + Xvfb test client sends absolute y=0 for XTest motion; RDP mouse click E2E not proven with this client (direct virtual-pointer input is proven)"
+    - "single output, scale=1 assumption; cursor is not blended into captured frames, so the phone does not see the pointer itself"
+    - "the 'Phone control / Disconnect' status window is created but not mapped under the live Treeland session"
     - "no virtual-pointer security gate yet"
-    - "no .deb / real-session / 30min / 1080p-1440p measurements yet"
+    - "system /usr/bin/dde-cooperation remains package 1.5.5 and lacks the Wayland backend; W5 currently runs the build-wayland binary"
+    - "30 min soak / reconnect / packaging still pending; 1440p is headless-only on this hardware"
     - "non-BMP text (emoji) is not covered: RDP unicode events are uint16 and the Android JNI path truncates codepoints"
   next_actions:
-    - "W5: ask user to approve manual switch to treeland; then real 205->RDP->input->207, 1080p/1440p, 30min soak, reconnect, security gate, packaging"
-    - "optional: implement ext-image-copy-capture as primary and wlr-screencopy fallback"
+    - "W5: verify 207 switch-back, run 30 min soak and reconnect, fix the hidden status window, add the virtual-pointer security gate, and package the Wayland-enabled app"
+    - "replace or package the Wayland-enabled dde-cooperation so the system binary is not the old 1.5.5"
 
 batons:
   B1:

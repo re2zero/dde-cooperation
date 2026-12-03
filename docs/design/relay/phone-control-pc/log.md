@@ -418,3 +418,49 @@
   treeland 0.11.0 / protocols 0.7.0 / ddm 0.4.0）。回滚包在 `~/work/fork/rollback/`。
 - 注意：deb 构建时 `dh_auto_test` 默认会跑 89 个 treeland 协议测试，已用
   `DEB_BUILD_OPTIONS=nocheck` 关闭；构建产物未提交到产品仓库。
+
+## 2026-12-03 — 系统安装完成与真实会话切换准备
+
+- 用户已在测试机安装全部 deb，`dpkg-query` 确认：treeland 0.12.2、treeland-data 0.12.2、
+  treeland-protocols 0.9.1、treeland-wallpaper-factory 0.12.2、
+  treeland-wayland-session 0.12.2、dde-wlroots-dev 0.20.2.1、ddm/libddm 0.5.0。
+- 当前显示管理：LightDM active，DDM inactive；X11 `:0` 在 tty1 仍 active（AT 未收尾前不能切）。
+- 会话入口：`/usr/share/wayland-sessions/treeland-user.desktop`（Name=Treeland User，
+  Exec=`/usr/bin/treeland-user-wrapper` → `TREELAND_RUN_MODE=user` → `/usr/bin/dde-session`）；
+  `treeland.desktop` 为 `Hidden=true`，不应选择；另有 weston.desktop，按约定不使用。
+- 切换方式：用户自行保存/结束 X11 AT → 注销 → LightDM 登录界面会话选择 **Treeland User**
+  → 用 uzero 登录；agent 不自动执行 :0/loginctl/VT 切换。
+- 关键阻塞：系统 `/usr/bin/dde-cooperation` 仍是旧包 1.5.5（Nov 12），`strings` 无
+  screencopy/virtual-pointer 标记；Wayland 版二进制在
+  `/home/uzero/work/fork/dde-coop/build-wayland/src/apps/dde-cooperation/dde-cooperation`
+  （Dec 3 00:32 构建，RUNPATH 指向 build-wayland 的 libcooperation-core；已确认含
+  `zwlr_screencopy_*`、`zwlr_virtual_pointer_*` 符号）。W5 必须启动该二进制，
+  不能从开始菜单启动旧版；后续应打包/替换系统二进制。
+- 登录后验收命令：`echo $XDG_SESSION_TYPE`（wayland）、`echo $WAYLAND_DISPLAY`
+  （通常 wayland-0）、`echo $XDG_CURRENT_DESKTOP`（Treeland）、
+  `loginctl show-session $XDG_SESSION_ID -p Type -p Desktop -p Active`。
+
+## 2026-12-03 — W5 真实 Treeland 会话与鼠标 y 坐标修复
+
+- 用户已切到真实 Treeland 会话：DDM active、LightDM inactive；session 5，
+  `Type=wayland`、`Desktop=Treeland`、tty2；输出为 ViewSonic VA2430-FHD，
+  1920x1080@60，scale=1。X11 `:0` 已不再占用。
+- 在真实会话中启动 `build-wayland` 的 `dde-cooperation`（PID 71679），
+  `QT_QPA_PLATFORM=wayland`、`WAYLAND_DISPLAY=treeland.socket`。
+- 真机手机扫码/连接后：205→206 成功（`error=0`、`service=rdp`、1920x1080@30fps），
+  FreeRDP 记录 `shadow_client_post_connect ... activated (1920x1080@32)`；
+  桌面变化时手机隧道字节数增长，说明画面帧在持续下发。
+- 用户反馈鼠标“始终在屏幕最顶部左右移动”、点击落不到目标、键盘无法进入输入框。
+  gdb 跟踪 `onMouse/postMouse/sendMouse` 得到决定性数据：
+  `ONMOUSE x=318 y=561` → `POSTMOUSE x=318 y=561` → `SENDMOUSE x=318 y=0`。
+- 根因：`WaylandInput::postMouse()` 与 `postExtended()` 把 y 写进 `Event.dx`，
+  而 `dispatch()` 读取 `Event.dy`，所以所有 RDP 鼠标事件的 y 都被置 0。
+  修复：y 写入 `dy`（普通鼠标与 extended mouse 各一处）。
+- 新增 `tests/coop/waylandinput_test.cpp`：普通鼠标、extended、relative、
+  最大坐标 4 个回归用例，`WaylandInputTest.*` **4/4 通过**；全量
+  `coop_tests` **636 项 627 通过 / 9 跳过 / 0 失败**。
+- 重新编译 `build-wayland` 并在真实会话重启新进程；用户再次扫码后确认
+  **点击与键盘输入均正常**。
+- 仍未完成：207 切回、30 min soak、重连、`Phone control / Disconnect` 状态窗口
+  在真实 Treeland 下未映射（AT-SPI 存在但不可见）、虚拟指针安全 gate、打包。
+  物理输出只有 1920x1080，1440p 只能 headless 补测。

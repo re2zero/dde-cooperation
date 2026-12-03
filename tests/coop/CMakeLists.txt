@@ -120,6 +120,7 @@ add_executable(coop_tests ${COOP_SRC}
     ${CMAKE_CURRENT_SOURCE_DIR}/controlprotocol_test.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/phonecontrolmanager_test.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/freerdpshadowserver_test.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/waylandinput_test.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/networkutil_stub_test.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/taskdialog_test.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/commandparser_test.cpp
