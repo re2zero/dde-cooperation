@@ -17,9 +17,15 @@
 #   7. drive the requester pointer through its right screen edge with direct
 #      XTest input, verify remote cursor/key/button injection via a focused
 #      xev window, then return through the edge;
-#   8. click the target's "Send files" button, choose a file through the real
+#   8. click Disconnect in the requester, verify the session tears down, click
+#      Connect again and verify trusted reconnect without another IP direct
+#      prompt;
+#   9. click the target's "Send files" button, choose a file through the real
 #      file dialog, accept the receiver's transfer notification action, and
-#      verify the received file content.
+#      verify the received file content;
+#  10. click the requester's "Send files" button, choose a local file through
+#      the real file dialog, accept the receiver's notification on the target,
+#      and verify the file content on the target.
 #
 # The incoming-consent UI on the desktop is an org.freedesktop.Notifications
 # bubble. Isolated Xvfb has no desktop shell, so mock_notifications.py serves
@@ -30,9 +36,10 @@
 #   E2E_SSH_PASS=... tests/e2e/run-ui-cooperation-e2e.sh --remote USER@HOST [options]
 #
 # Options:
-#   --remote USER@HOST     Remote app host (used as both GUI target and file
-#                          sender). Both hosts must have no other running
-#                          dde-cooperation instance (single-instance socket).
+#   --remote USER@HOST     Remote app host (GUI target; file transfer is
+#                          verified in both directions). Both hosts must have
+#                          no other running dde-cooperation instance
+#                          (single-instance socket).
 #   --local-app PATH       Local requester/receiver app binary.
 #   --remote-app PATH      Remote app binary (default /usr/bin/dde-cooperation).
 #   --remote-ip IP         Override remote IPv4 address used in the search box.
@@ -47,10 +54,14 @@
 #
 # Requirements:
 #   Local+remote: Xvfb, xdotool, xclip, scrot, dbus-daemon, gdbus, python3
-#   with python3-dbus + python3-gi; remote additionally xev. The local
-#   receiver must be built from the current tree (file-transfer client token
-#   parsing fix); the remote app acts as sender.
-#   The script temporarily sets local DConfig cooperation.transfer.mode=1
+#   with python3-dbus + python3-gi; remote additionally xev. Both endpoints
+#   must run a build that contains the current cross-process file-transfer
+#   token parsing fix (the script tests file transfer in both directions).
+#   The local app is launched with a minimal environment like the remote SSH
+#   session so Qt uses its plain file dialog instead of the DDE native dialog
+#   helper (which needs a dde-file-manager D-Bus service absent on the
+#   private test bus).
+#   The script temporarily sets local/remote cooperation.transfer.mode=1
 #   and local/remote cooperation.ipdirect.mode=0 in the real DConfig service
 #   and restores the previous values in its EXIT/INT/TERM cleanup.
 #
@@ -100,6 +111,7 @@ LOCAL_PIDS=()
 
 LOCAL_TRANSFER_ORIG=""
 LOCAL_IPDIRECT_ORIG=""
+REMOTE_TRANSFER_ORIG=""
 REMOTE_IPDIRECT_ORIG=""
 
 usage()
@@ -239,6 +251,9 @@ restore_dconfig()
     if [[ -n "$LOCAL_IPDIRECT_ORIG" ]]; then
         dde_dconfig_set_local "cooperation.ipdirect.mode" "$LOCAL_IPDIRECT_ORIG" || true
     fi
+    if [[ -n "$REMOTE_TRANSFER_ORIG" && "$REMOTE_READY" -eq 1 ]]; then
+        dde_dconfig_set_remote "cooperation.transfer.mode" "$REMOTE_TRANSFER_ORIG" || true
+    fi
     if [[ -n "$REMOTE_IPDIRECT_ORIG" && "$REMOTE_READY" -eq 1 ]]; then
         dde_dconfig_set_remote "cooperation.ipdirect.mode" "$REMOTE_IPDIRECT_ORIG" || true
     fi
@@ -334,11 +349,13 @@ fi
 # files button; IP direct consent must be allowed on both endpoints.
 LOCAL_TRANSFER_ORIG="$(dde_dconfig_get_local "cooperation.transfer.mode")"
 LOCAL_IPDIRECT_ORIG="$(dde_dconfig_get_local "cooperation.ipdirect.mode")"
+REMOTE_TRANSFER_ORIG="$(dde_dconfig_get_remote "cooperation.transfer.mode")"
 REMOTE_IPDIRECT_ORIG="$(dde_dconfig_get_remote "cooperation.ipdirect.mode")"
-if [[ -z "$LOCAL_TRANSFER_ORIG" ]]; then
-    fail_preflight "cannot read local DConfig cooperation.transfer.mode (dde-dconfig unavailable?)"
+if [[ -z "$LOCAL_TRANSFER_ORIG" || -z "$REMOTE_TRANSFER_ORIG" ]]; then
+    fail_preflight "cannot read DConfig cooperation.transfer.mode (local=$LOCAL_TRANSFER_ORIG remote=$REMOTE_TRANSFER_ORIG)"
 fi
 dde_dconfig_set_local "cooperation.transfer.mode" "1" || fail_preflight "cannot set local transfer mode"
+dde_dconfig_set_remote "cooperation.transfer.mode" "1" || fail_preflight "cannot set remote transfer mode"
 if [[ -n "$LOCAL_IPDIRECT_ORIG" ]]; then
     dde_dconfig_set_local "cooperation.ipdirect.mode" "0" || fail_preflight "cannot set local IP direct mode"
 fi
@@ -347,6 +364,8 @@ if [[ -n "$REMOTE_IPDIRECT_ORIG" ]]; then
 fi
 [[ "$(dde_dconfig_get_local "cooperation.transfer.mode")" == "1" ]] \
     || fail_preflight "local DConfig transfer mode did not become 1"
+[[ "$(dde_dconfig_get_remote "cooperation.transfer.mode")" == "1" ]] \
+    || fail_preflight "remote DConfig transfer mode did not become 1"
 if [[ -n "$LOCAL_IPDIRECT_ORIG" && "$(dde_dconfig_get_local "cooperation.ipdirect.mode")" != "0" ]]; then
     fail_preflight "local DConfig IP direct mode did not become 0"
 fi
@@ -564,6 +583,12 @@ remote_visible_ids()
         | tr -d '\r'
 }
 
+local_visible_ids()
+{
+    DISPLAY=":$LDISPLAY" xwininfo -root -tree 2>/dev/null \
+        | sed -n 's/^ *\(0x[0-9a-f][0-9a-f]*\) .* [0-9][0-9]*x[0-9][0-9]*+.*/\1/p'
+}
+
 local_shot()
 {
     DISPLAY=":$LDISPLAY" scrot "$RUN/shots/$1.png" >/dev/null 2>&1 || true
@@ -578,24 +603,38 @@ remote_shot()
 # ---------------------------------------------------------------------------
 # 1. Start isolated session buses, mock notification services, Xvfb and apps.
 # ---------------------------------------------------------------------------
-dbus-daemon --session --fork --print-address=1 --print-pid=1 >"$RUN/local-bus.info" 2>/dev/null \
-    || fail_step "cannot start local private session bus"
-LBUS="$(sed -n '1p' "$RUN/local-bus.info" | tr -d '\r\n')"
-LOCAL_BUS_PID="$(sed -n '2p' "$RUN/local-bus.info" | tr -d '[:space:]')"
-[[ -n "$LBUS" && -n "$LOCAL_BUS_PID" ]] || fail_step "cannot read local bus address/pid"
+# Run a private copy of dbus-daemon: the system binary is protected by the
+# platform security module and cannot be signalled by the test cleanup, while
+# a private copy exits cleanly when its owning script terminates it.
+cp "$(command -v dbus-daemon)" "$RUN/dbus-daemon"
+chmod +x "$RUN/dbus-daemon"
+"$RUN/dbus-daemon" --session --nofork --nopidfile --print-address=1 >"$RUN/local-bus.info" 2>"$RUN/local-bus.log" &
+LOCAL_BUS_PID=$!
 LOCAL_PIDS+=("$LOCAL_BUS_PID")
+LBUS=""
+for ((i = 0; i < 30; ++i)); do
+    LBUS="$(sed -n '1p' "$RUN/local-bus.info" 2>/dev/null | tr -d '\r\n')"
+    [[ -n "$LBUS" ]] && break
+    sleep 0.05
+done
+[[ -n "$LBUS" ]] || fail_step "cannot start local private session bus"
 DBUS_SESSION_BUS_ADDRESS="$LBUS" python3 "$MOCK_SCRIPT" "$RUN/notifications.jsonl" >"$RUN/mock.log" 2>&1 &
 LOCAL_MOCK_PID=$!
 LOCAL_PIDS+=("$LOCAL_MOCK_PID")
 
 start_local_xvfb || fail_step "cannot start local Xvfb"
 
-ssh_run "dbus-daemon --session --fork --print-address=1 --print-pid=1 >'$RWORK/bus.info' 2>/dev/null" >/dev/null 2>&1 \
+ssh_run "cp /usr/bin/dbus-daemon '$RWORK/dbus-daemon' && chmod +x '$RWORK/dbus-daemon'" >/dev/null 2>&1 \
+    || fail_step "cannot prepare remote private dbus-daemon"
+ssh_run "nohup '$RWORK/dbus-daemon' --session --nofork --nopidfile --print-address=1 >'$RWORK/bus.info' 2>'$RWORK/bus.log' </dev/null & echo \$! > '$RWORK/bus.pid'" >/dev/null 2>&1 \
     || fail_step "cannot start remote private session bus"
-RBUS="$(ssh_run "sed -n '1p' '$RWORK/bus.info'" 2>/dev/null | tr -d '\r\n')"
-RBUS_PID="$(ssh_run "sed -n '2p' '$RWORK/bus.info'" 2>/dev/null | tr -d '[:space:]')"
-[[ -n "$RBUS" && -n "$RBUS_PID" ]] || fail_step "cannot read remote bus address/pid"
-ssh_run "printf '%s\n' '$RBUS_PID' > '$RWORK/bus.pid'" >/dev/null 2>&1
+RBUS=""
+for ((i = 0; i < 30; ++i)); do
+    RBUS="$(ssh_run "sed -n '1p' '$RWORK/bus.info' 2>/dev/null" 2>/dev/null | tr -d '\r\n')"
+    [[ -n "$RBUS" ]] && break
+    sleep 0.05
+done
+[[ -n "$RBUS" ]] || fail_step "cannot read remote bus address"
 ssh_run "DBUS_SESSION_BUS_ADDRESS='$RBUS' nohup python3 '$RWORK/mock_notifications.py' '$RWORK/notifications.jsonl' >'$RWORK/mock.log' 2>&1 </dev/null & echo \$! > '$RWORK/mock.pid'" >/dev/null 2>&1 \
     || fail_step "cannot start remote mock notification service"
 for ((i = 0; i < 20; ++i)); do
@@ -607,7 +646,13 @@ ssh_run "grep -q '\"kind\": \"ready\"' '$RWORK/notifications.jsonl' 2>/dev/null"
 
 start_remote_xvfb || fail_step "cannot start remote Xvfb"
 
-HOME="$RUN/home" DISPLAY=":$LDISPLAY" DESKMESH_BACKEND=x11 \
+# Start with a clean environment like the remote SSH session. Inheriting the
+# developer desktop's XDG_CURRENT_DESKTOP=DDE makes Qt load the DDE native file
+# dialog helper, which expects a dde-file-manager DBus service that does not
+# exist on the private test bus; the plain Qt dialog used on the remote host
+# works under bare Xvfb without a file manager.
+env -i PATH="$PATH" LANG="${LANG:-C.UTF-8}" HOME="$RUN/home" USER="${USER:-$(id -un)}" \
+    DISPLAY=":$LDISPLAY" DESKMESH_BACKEND=x11 \
     XDG_CONFIG_HOME="$RUN/xdg-config" XDG_CACHE_HOME="$RUN/xdg-cache" \
     XDG_DATA_HOME="$RUN/xdg-data" XDG_RUNTIME_DIR="$RUN/runtime" \
     DBUS_SESSION_BUS_ADDRESS="$LBUS" QT_QPA_PLATFORM=xcb \
@@ -757,8 +802,67 @@ sleep 0.2
 echo "Edge switch: entered and left remote screen verified"
 
 # ---------------------------------------------------------------------------
-# 4. File transfer through the real UI: remote "Send files" button, file
-#    dialog, receiver notification Accept, file hash verification.
+# 3b. Disconnect and trusted reconnect through the real UI.
+# ---------------------------------------------------------------------------
+STOP_COUNT_BEFORE="$(grep -ci "Stopping cooperation service" "$RUN/local-app.log" 2>/dev/null || true)"
+CONNECTED_COUNT_BEFORE="$(grep -ci "cooperation server state:connected" "$RUN/local-app.log" 2>/dev/null || true)"
+IPDIRECT_COUNT_BEFORE="$(grep -ci "trying IP direct request" "$RUN/local-app.log" 2>/dev/null || true)"
+echo "Clicking Disconnect in local UI..."
+DISPLAY=":$LDISPLAY" xdotool mousemove --window "$LMAIN" 430 374
+sleep 0.25
+DISPLAY=":$LDISPLAY" xdotool mousemove --window "$LMAIN" 427 374
+sleep 0.15
+DISPLAY=":$LDISPLAY" xdotool click 1
+for ((i = 0; i < 80; ++i)); do
+    now="$(grep -ci "Stopping cooperation service" "$RUN/local-app.log" 2>/dev/null || true)"
+    (( now > STOP_COUNT_BEFORE )) && break
+    sleep 0.1
+done
+now="$(grep -ci "Stopping cooperation service" "$RUN/local-app.log" 2>/dev/null || true)"
+(( now > STOP_COUNT_BEFORE )) || fail_step "clicking Disconnect did not stop cooperation service"
+wait_remote_log "cooperation client state:closed" 80 \
+    || fail_step "remote UI did not tear down its session after disconnect"
+sleep 0.5
+echo "Disconnect verified; clicking Connect again for trusted reconnect..."
+DISPLAY=":$LDISPLAY" xdotool mousemove --window "$LMAIN" 430 374
+sleep 0.25
+DISPLAY=":$LDISPLAY" xdotool mousemove --window "$LMAIN" 464 374
+sleep 0.15
+DISPLAY=":$LDISPLAY" xdotool click 1
+
+RECONNECT_RNID=""
+for ((i = 0; i < 100; ++i)); do
+    id="$(ssh_run "python3 '$RWORK/mock_notifications.py' --latest-accept '$RWORK/notifications.jsonl'" 2>/dev/null | tr -d '\r\n')" || id=""
+    if [[ -n "$id" && "$id" != "$RNID" ]]; then
+        RECONNECT_RNID="$id"
+        break
+    fi
+    sleep 0.1
+done
+[[ -n "$RECONNECT_RNID" ]] || fail_step "no new share request notification after reconnect click"
+echo "Accepting reconnect share request notification id=$RECONNECT_RNID..."
+ssh_run "DBUS_SESSION_BUS_ADDRESS='$RBUS' gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications --method org.example.MockNotifications.EmitAction '$RECONNECT_RNID' accept >/dev/null" \
+    >/dev/null 2>&1 || fail_step "failed to emit reconnect share accept action"
+for ((i = 0; i < 250; ++i)); do
+    now="$(grep -ci "cooperation server state:connected" "$RUN/local-app.log" 2>/dev/null || true)"
+    (( now > CONNECTED_COUNT_BEFORE )) && break
+    sleep 0.1
+done
+now="$(grep -ci "cooperation server state:connected" "$RUN/local-app.log" 2>/dev/null || true)"
+(( now > CONNECTED_COUNT_BEFORE )) || fail_step "trusted reconnect did not reach connected state"
+IPDIRECT_COUNT_AFTER="$(grep -ci "trying IP direct request" "$RUN/local-app.log" 2>/dev/null || true)"
+[[ "$IPDIRECT_COUNT_AFTER" == "$IPDIRECT_COUNT_BEFORE" ]] \
+    || fail_step "reconnect unexpectedly fell back to a new IP direct request ($IPDIRECT_COUNT_BEFORE -> $IPDIRECT_COUNT_AFTER)"
+RECONNECT_CLIP="UI-RECONNECT-${TAG}"
+remote_clip_set "$RECONNECT_CLIP"
+wait_local_clip "$RECONNECT_CLIP" || fail_step "clipboard did not work after trusted reconnect"
+echo "Trusted reconnect verified (no new IP direct prompt/request, clipboard works)"
+local_shot "06-local-reconnected"
+
+# ---------------------------------------------------------------------------
+# 4. File transfer through the real UI: remote -> local and local -> remote,
+#    each using the real file dialog, receiver notification Accept and hash
+#    verification.
 # ---------------------------------------------------------------------------
 PAYLOAD_NAME="ui-payload-${TAG}.txt"
 LOCAL_PAYLOAD="$RUN/payload/$PAYLOAD_NAME"
@@ -788,7 +892,8 @@ for ((i = 0; i < 60; ++i)); do
     for id in $(remote_visible_ids); do
         if [[ "$BASELINE_IDS" != *" $id "* ]]; then
             line="$(ssh_run "DISPLAY=:$RDISPLAY xwininfo -root -tree 2>/dev/null | grep -F '$id ' | head -1" 2>/dev/null | tr -d '\r')"
-            if [[ "$line" == *"跨端协同"* ]]; then
+            state="$(ssh_run "DISPLAY=:$RDISPLAY xwininfo -id '$id' 2>/dev/null | sed -n 's/^ *Map State: //p' | head -1" 2>/dev/null | tr -d '\r')"
+            if [[ "$line" == *"跨端协同"* && "$state" == "IsViewable" ]]; then
                 FDW="$id"
                 break
             fi
@@ -798,6 +903,7 @@ for ((i = 0; i < 60; ++i)); do
     sleep 0.1
 done
 [[ -n "$FDW" ]] || fail_step "remote file dialog did not open after clicking Send files"
+sleep 0.25
 remote_shot "06-remote-file-dialog"
 
 read -r FDW_WIDTH FDW_HEIGHT <<<"$(ssh_run "DISPLAY=:$RDISPLAY xwininfo -id '$FDW' 2>/dev/null | awk '/Width:/{w=\$2} /Height:/{h=\$2} END{print w\" \"h}'" 2>/dev/null | tr -d '\r')"
@@ -842,10 +948,88 @@ wait_local_log "Transfer completed successfully" 100 \
 local_shot "07-local-after-transfer"
 remote_shot "07-remote-after-transfer"
 
-echo "File transfer: $PAYLOAD_NAME ($PAYLOAD_SIZE bytes, sha256 $PAYLOAD_SHA) received at $RECEIVED"
+echo "File transfer remote->local: $PAYLOAD_NAME ($PAYLOAD_SIZE bytes, sha256 $PAYLOAD_SHA) received at $RECEIVED"
+
+L2R_NAME="local-to-remote-${TAG}.txt"
+LOCAL_TO_REMOTE="$RUN/payload/$L2R_NAME"
+{
+    printf 'coop-ui-e2e local-to-remote %s\n' "$TAG"
+    for line in $(seq 1 16); do
+        printf 'reverse-%02d-%s\n' "$line" "abcdef0123456789abcdef0123456789"
+    done
+} >"$LOCAL_TO_REMOTE"
+L2R_SHA="$(sha256sum "$LOCAL_TO_REMOTE" | awk '{print $1}')"
+L2R_SIZE="$(stat -c %s "$LOCAL_TO_REMOTE")"
+
+echo "Clicking Send files on local device row (reverse direction)..."
+LOCAL_BASELINE_IDS=" $(local_visible_ids | tr '\n' ' ') "
+DISPLAY=":$LDISPLAY" xdotool mousemove --window "$LMAIN" 430 374
+sleep 0.3
+DISPLAY=":$LDISPLAY" xdotool mousemove --window "$LMAIN" 464 374
+sleep 0.15
+DISPLAY=":$LDISPLAY" xdotool click 1
+LFDW=""
+for ((i = 0; i < 60; ++i)); do
+    for id in $(local_visible_ids); do
+        if [[ "$LOCAL_BASELINE_IDS" != *" $id "* ]]; then
+            line="$(DISPLAY=":$LDISPLAY" xwininfo -root -tree 2>/dev/null | grep -F "$id " | head -1)"
+            state="$(DISPLAY=":$LDISPLAY" xwininfo -id "$id" 2>/dev/null | sed -n 's/^ *Map State: //p' | head -1)"
+            if [[ "$line" == *"跨端协同"* && "$state" == "IsViewable" ]]; then
+                LFDW="$id"
+                break
+            fi
+        fi
+    done
+    [[ -n "$LFDW" ]] && break
+    sleep 0.1
+done
+[[ -n "$LFDW" ]] || fail_step "local file dialog did not open after clicking local Send files"
+sleep 0.25
+local_shot "08-local-file-dialog"
+read -r LFDW_WIDTH LFDW_HEIGHT <<<"$(DISPLAY=":$LDISPLAY" xwininfo -id "$LFDW" 2>/dev/null | awk '/Width:/{w=$2} /Height:/{h=$2} END{print w" "h}')"
+[[ -n "${LFDW_WIDTH:-}" && -n "${LFDW_HEIGHT:-}" && "$LFDW_WIDTH" -gt 200 && "$LFDW_HEIGHT" -gt 150 ]] \
+    || fail_step "cannot determine local file dialog geometry"
+LFIELD_X=$((LFDW_WIDTH / 2))
+LFIELD_Y=$((LFDW_HEIGHT - 68))
+echo "Selecting local payload $LOCAL_TO_REMOTE in local file dialog ($LFDW ${LFDW_WIDTH}x${LFDW_HEIGHT})..."
+DISPLAY=":$LDISPLAY" xdotool mousemove --window "$LFDW" "$LFIELD_X" "$LFIELD_Y" click 1
+sleep 0.15
+DISPLAY=":$LDISPLAY" xdotool key --clearmodifiers ctrl+a
+DISPLAY=":$LDISPLAY" xdotool type --delay 15 "$LOCAL_TO_REMOTE"
+sleep 0.2
+DISPLAY=":$LDISPLAY" xdotool key Return
+
+RTRANS_NID=""
+for ((i = 0; i < 120; ++i)); do
+    id="$(ssh_run "python3 '$RWORK/mock_notifications.py' --latest-accept '$RWORK/notifications.jsonl'" 2>/dev/null | tr -d '\r\n')" || id=""
+    if [[ -n "$id" && "$id" != "$RECONNECT_RNID" ]]; then
+        RTRANS_NID="$id"
+        break
+    fi
+    sleep 0.1
+done
+[[ -n "$RTRANS_NID" ]] || fail_step "remote incoming-file transfer notification did not appear (local file dialog selection failed?)"
+echo "Accepting remote file-transfer notification id=$RTRANS_NID..."
+ssh_run "DBUS_SESSION_BUS_ADDRESS='$RBUS' gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications --method org.example.MockNotifications.EmitAction '$RTRANS_NID' accept >/dev/null" \
+    >/dev/null 2>&1 || fail_step "failed to emit remote transfer accept action"
+
+REMOTE_RECEIVED=""
+for ((i = 0; i < 200; ++i)); do
+    REMOTE_RECEIVED="$(ssh_run "find '$RWORK/home/Downloads' -type f -name '$L2R_NAME' 2>/dev/null | head -1" 2>/dev/null | tr -d '\r\n')"
+    [[ -n "$REMOTE_RECEIVED" ]] && break
+    sleep 0.1
+done
+[[ -n "$REMOTE_RECEIVED" ]] || fail_step "local->remote received file did not appear on remote"
+REMOTE_RECV_SHA="$(ssh_run "sha256sum '$REMOTE_RECEIVED'" 2>/dev/null | awk '{print $1}' | tr -d '\r')"
+REMOTE_RECV_SIZE="$(ssh_run "stat -c %s '$REMOTE_RECEIVED'" 2>/dev/null | tr -d '\r\n')"
+[[ "$REMOTE_RECV_SHA" == "$L2R_SHA" ]] || fail_step "local->remote file sha256 mismatch (expected $L2R_SHA got $REMOTE_RECV_SHA)"
+[[ "$REMOTE_RECV_SIZE" == "$L2R_SIZE" ]] || fail_step "local->remote file size mismatch (expected $L2R_SIZE got $REMOTE_RECV_SIZE)"
+local_shot "09-local-after-two-way-transfer"
+remote_shot "09-remote-after-two-way-transfer"
+echo "File transfer local->remote: $L2R_NAME ($L2R_SIZE bytes, sha256 $L2R_SHA) received at $REMOTE_RECEIVED"
 
 REMOTE_DONE_OK=1
 echo "Artifacts: $RUN"
 echo "Remote workdir: $RWORK"
-echo "E2E-PASS: real UI cooperation (IP direct accept, share accept, clipboard both ways, edge input motion/key/button) and file transfer (Send files dialog + transfer accept + sha256) passed (remote=$REMOTE target_ip=$TARGET_IP)"
+echo "E2E-PASS: real UI cooperation (IP direct accept, share accept, clipboard both ways, edge input motion/key/button, disconnect + trusted reconnect) and bidirectional file transfer (remote->local + local->remote with file dialogs, transfer accepts and sha256) passed (remote=$REMOTE target_ip=$TARGET_IP)"
 exit 0
